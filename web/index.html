@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>MyChat</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/panels.css">
+  <link rel="stylesheet" href="/calls.css">
+  <script defer src="/icons.js"></script>
+  <script defer src="/app.js"></script>
+  <script defer src="/panels.js"></script>
+  <script defer src="/actions.js"></script>
+  <script defer src="/relay.js"></script>
+  <script defer src="/calls.js"></script>
+  <link rel="stylesheet" href="/cloud.css">
+  <script defer src="/cloud.js"></script>
+  <link rel="stylesheet" href="/points.css">
+  <script defer src="/points.js"></script>
+  <script defer src="/desktop.js"></script>
+  <link rel="stylesheet" href="/social.css">
+  <script defer src="/social.js"></script>
+</head>
+<body>
+<div id="start"><div class="spinner"></div></div>
+<main id="app" hidden>
+  <nav id="rail"></nav>
+  <section id="side">
+    <div class="sidehead drag"><div class="searchbox"><i id="glass"></i><input id="search" placeholder="搜索" autocomplete="off" spellcheck="false" aria-label="搜索"><button id="cancelSearch" aria-label="取消搜索" data-do="clearSearch" hidden>×</button></div><button class="plus" data-do="add" aria-label="添加"></button></div>
+    <div id="list" class="scroll"></div>
+    <div id="resizeSide" class="resize"></div>
+  </section>
+  <section id="main">
+    <header class="drag"><button id="back" data-do="back" aria-label="返回"></button><div id="heading"></div><div id="headtools"></div></header>
+    <div id="body" class="scroll"></div>
+    <div id="newNotice" hidden></div>
+    <footer id="editor" hidden>
+      <div id="resize" class="resize"></div>
+      <div id="toolbar"></div>
+      <div id="quoted" hidden></div>
+      <textarea id="compose" maxlength="16000" aria-label="消息" spellcheck="false"></textarea>
+      <div id="sendrow"><span id="keyTip"></span><button id="send" data-do="send">发送</button></div>
+    </footer>
+    <aside id="drawer" hidden></aside>
+    <div id="drop" hidden>松开以发送文件</div>
+  </section>
+</main>
+<div id="disconnected" hidden>连接已断开，正在重试…</div>
+<div id="shade" hidden><section id="modal" role="dialog" aria-modal="true" class="scroll"></section></div>
+<div id="pop" hidden></div><div id="toast" role="status" hidden></div>
+<input type="file" id="picker" hidden multiple>
+</body>
+</html>

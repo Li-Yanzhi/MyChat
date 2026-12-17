@@ -1,0 +1,32 @@
+.profileHero,.profileFields,#avatarCrop{display:flex;align-items:center;gap:14px;margin:5px 0 16px;overflow-wrap:anywhere}
+.profileFields{margin:14px 0 0;align-items:end;color:var(--sub);font-size:13px}
+.profileFields label{flex:1;min-width:0}
+.profileFields input,.profileFields select{width:100%;background:var(--control);display:block;border-radius:6px;color:var(--ink);padding:8px 10px;margin-top:5px;font-size:14px;height:37px}
+#avatarCrop canvas{width:146px;height:146px;touch-action:none;cursor:move;border-radius:8px}
+#avatarCrop label{flex:1;color:var(--sub);font-size:12px}
+#avatarCrop input{display:block;appearance:auto;width:100%;margin-top:12px;accent-color:var(--green)}
+.noticeBar{display:flex;align-items:center;gap:8px;padding:10px 14px;width:100%;background:var(--paper);margin:16px 0 10px;color:var(--blue);font-size:13px}
+.noticeBar b{white-space:nowrap}.noticeBar span{flex:1;color:var(--ink)}
+.noticeText,.noticeRead{background:var(--control);width:100%;min-height:120px;border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.profileHero>.tool{margin-left:auto}.codeSheet{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;overflow-wrap:anywhere}
+#qrCode{width:min(252px,100%);height:auto;aspect-ratio:1;image-rendering:pixelated;border:1px solid var(--line);border-radius:12px;background:white}
+.codeSheet>div{display:flex;gap:12px}#scanner{width:100%;max-height:56vh;border-radius:12px;background:#17191c}
+.verifyNote{margin:6px 0;white-space:pre-wrap;color:var(--sub)}.tagFilter{display:flex;flex-wrap:wrap;gap:6px;padding:10px 13px}.tagFilter button{background:var(--control);border-radius:15px;padding:4px 11px;font-size:12px;overflow-wrap:anywhere}.tagFilter .current{background:#0c9961;color:white}
+
+.mentionMark{color:var(--blue);font-size:12px}.batchList{max-height:48vh}.batchList input{flex-shrink:0}.batchList small{display:block;color:var(--sub);margin-bottom:3px}
+.faceBar,.reactions{display:flex;gap:4px;flex-wrap:wrap}.faceBar{padding:5px;max-width:85vw}.faceBar button{font-size:22px;padding:5px;border-radius:8px}.faceBar button:hover{background:var(--hover)}
+.reactions button{font-size:12px;color:var(--sub);background:var(--paper);border-radius:12px;padding:3px 8px;border:1px solid var(--line)}.reactions .mine{border-color:var(--green);color:var(--ink)}
+
+
+.pollCard{width:264px;max-width:100%;padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border-radius:12px;background:var(--paper);color:var(--ink);overflow-wrap:anywhere;box-shadow:0 1px 4px #0001}
+.pollCard b{font-size:16px;margin:4px 0 6px}.pollCard small,.pollCard footer{display:flex;align-items:center;gap:5px;color:var(--sub);font-size:12px}
+.pollCard footer{justify-content:space-between}.pollCard footer button{color:var(--blue)}
+.pollCard>button{display:flex;gap:8px;background:var(--control);border-radius:7px;text-align:left;position:relative;overflow:hidden;padding:10px;justify-content:space-between;font-size:14px}
+.pollCard>button:enabled:hover{outline:1px solid var(--green)}.pollCard i{position:absolute;inset:0;background:var(--green);opacity:.17}.pollCard span{position:relative}.pollCard span+span{white-space:nowrap}
+#pollOptions{margin-top:12px}
+
+
+.historyFilters{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) auto;gap:6px;margin:0 13px 8px;font-size:12px}
+.historyFilters input,.historyFilters select{color:var(--ink);background:var(--control);min-width:0;padding:5px;border-radius:6px;font:inherit}.historyFilters button{color:var(--blue)}
+
+.device{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:14px 0}.device strong{color:var(--accent)}.device small{display:block;color:var(--sub);margin-top:4px}.device button{padding:12px}

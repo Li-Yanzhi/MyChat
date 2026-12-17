@@ -1,0 +1,60 @@
+# MyChat
+
+可自行部署的聊天应用，包含 Go 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
+
+## 本机试用
+
+需要 Linux 或 macOS、Go 1.24+、Bash 和 gzip。下载源码，在项目根目录运行
+
+```sh
+scripts/build-server.sh
+./build/mychat -data ./data
+```
+
+打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。构建脚本会编译二维码组件并把网页资源嵌入服务端，只需分发 `build/mychat`。
+
+## 部署到自己的 Linux 服务器
+
+1. 将自己的域名解析到服务器，开放 TCP 80 和 443，安装 [Caddy](https://caddyserver.com/docs/install)。将下面两处 `chat.example.com` 换成你的域名。
+2. 在服务器上按上面的命令构建。也可以在 Mac 上运行 `GOOS=linux GOARCH=amd64 scripts/build-server.sh` 交叉编译后上传二进制。ARM 服务器请改用 `arm64`。
+3. 以普通用户运行以下命令，保持服务运行。长期使用可参考 [systemd 示例](deploy/mychat.service)，将二进制安装到 `/usr/local/bin/mychat` 并修改示例中的域名。
+
+```sh
+MYCHAT_HOST=chat.example.com ./build/mychat -data "$HOME/mychat-data"
+```
+
+4. 在 `/etc/caddy/Caddyfile` 添加站点并执行 `sudo systemctl reload caddy`。Caddy 负责 HTTPS 和 WebSocket 转发。
+
+```caddyfile
+chat.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+访问 `https://chat.example.com/healthz` 检查状态，再打开首页注册。`MYCHAT_HOST` 只填域名。服务只监听本机回环地址，默认端口为 8080，可用 `PORT` 修改。
+
+要使用 systemd，先停止手动运行的进程，编辑 `deploy/mychat.service` 中的域名，再执行以下命令。全新实例的数据存放在 `/var/lib/mychat`。
+
+```sh
+sudo install -m 755 build/mychat /usr/local/bin/mychat
+sudo install -m 644 deploy/mychat.service /etc/systemd/system/mychat.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now mychat
+```
+
+## 可选桌面端
+
+在 Apple 芯片 Mac 上安装 Xcode 命令行工具、Python 3 和 .NET SDK。使用与服务器一致的域名运行
+
+```sh
+export MYCHAT_HOST=chat.example.com
+scripts/build-windows.sh
+scripts/build-mac.sh
+(cd dist && shasum -a 256 *.exe *.zip *.dmg > SHA256SUMS)
+```
+
+将 `dist` 中的安装包、ZIP 和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
+
+## 数据与限制
+
+适合小规模单实例使用。注册默认开放，聊天内容未做端到端加密。数据目录包含账号、消息和附件，请限制访问、定期停服备份，勿放入公开目录或提交到 Git。示例 systemd 服务使用 `/var/lib/mychat`，与上面手动运行的目录不同。

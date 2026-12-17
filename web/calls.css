@@ -1,0 +1,84 @@
+#callPanel {
+  position:fixed;inset:0;margin:auto;z-index:1800;color:#fff;
+  width:min(360px,100vw - 30px);height:min(484px,100dvh - 34px);
+  overflow:hidden;border:0;padding:0;border-radius:16px;
+  background:radial-gradient(ellipse at 35% 5%,#42545a,#20292f 62%,#1c2027);
+  box-shadow:0 22px 72px #0005,0 0 0 1px #0001;
+}
+#callPanel::backdrop{background:#0003}
+#callPanel.withVideo:not(.mini){width:min(680px,100vw - 30px)}
+#callPanel button{color:#fff}
+#callPanel .callTop {
+  position:absolute;inset:0 0 auto;display:flex;align-items:center;justify-content:center;
+  height:60px;color:#ffffffca;font-size:13px;
+}
+.callTop>span{display:flex;align-items:center;gap:7px}
+#callPanel .callTop button{position:absolute;left:14px;height:33px;width:33px}
+#callPanel .callTop button:hover{background:#fff2}
+#callPanel .callInfo{
+  display:flex;flex-direction:column;align-items:center;position:absolute;
+  inset:36px 0 100px;justify-content:center;gap:8px;
+}
+.callInfo .avatar{border-radius:12px;margin-bottom:10px}
+.callInfo h2{max-width:78%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:22px}
+.callStatus{color:#ffffffbf;font:14px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+#callPanel .callActions{
+  display:flex;align-items:center;gap:clamp(24px,5vw,40px);justify-content:center;
+  position:absolute;inset:auto 0 0;padding:32px 0 23px;
+}
+#callPanel .callActions button{flex-direction:column;gap:7px;font-size:12px;min-width:62px}
+.callActions button span{
+  display:grid;place-items:center;width:53px;height:53px;border-radius:50%;
+  background:#ffffff30;position:relative;
+}
+.callActions button.off span{background:#fff;color:#393f45}
+.callActions button.off span::after{content:"";position:absolute;width:2px;height:26px;transform:rotate(-45deg);background:currentColor;box-shadow:2px 0 #fff}
+.callActions button:is([data-call=end],[data-call=reject]) span{background:#fa5151;transform:rotate(135deg)}
+.callActions button[data-call=answer] span{background:#07c160}
+.callActions button:hover span{filter:brightness(1.15)}
+#callPanel video{display:block;object-fit:cover}
+#callPanel video.remoteFeed{position:absolute;inset:0;width:100%;height:100%}
+#callPanel:not(.hasRemote) video.remoteFeed{opacity:0}
+#callPanel .localFeed{
+  position:absolute;right:14px;top:14px;width:24%;aspect-ratio:4/3;object-fit:cover;
+  transform:scaleX(-1);border-radius:8px;background:#141414;box-shadow:0 0 0 1px #fff3;
+}
+#callPanel.hasRemote:not(.mini) .callInfo{
+  inset:0 0 auto;justify-content:start;gap:3px;padding:18px 0 34px;
+  background:linear-gradient(#0008,transparent);
+}
+#callPanel.hasRemote:not(.mini) .callInfo h2{font-size:16px;max-width:42%}
+#callPanel.hasRemote:not(.mini) :is(.avatar,.callTop>span){display:none}
+#callPanel.hasRemote:not(.mini) .callActions{background:linear-gradient(transparent,#0009)}
+#callPanel .callPlayback{position:absolute;top:58%;left:50%;transform:translateX(-50%);background:#0009;font-size:13px;padding:9px 14px;border-radius:20px}
+#callPanel.mini{
+  inset:78px 20px auto auto;margin:0;width:236px;height:70px;border-radius:12px;
+  box-shadow:0 7px 25px #0003;
+}
+#callPanel.mini :is(video,.callTop>span,.callPlayback){opacity:0;pointer-events:none}
+#callPanel.mini .callTop{height:100%;width:34px}
+#callPanel.mini .callTop button{left:0}
+#callPanel.mini .callInfo{inset:0 50px 0 34px;align-items:flex-start;gap:0;padding-left:45px}
+#callPanel.mini .callInfo .avatar{position:absolute;left:0;width:36px;height:36px;margin:0;border-radius:6px}
+#callPanel.mini .callInfo h2{font-size:14px;max-width:100%}
+#callPanel.mini .callStatus{font-size:12px;color:#70eeac}
+#callPanel.mini .callActions{inset:0 9px 0 auto;gap:6px;padding:0}
+#callPanel.mini .callActions button{font-size:0;gap:0;min-width:0}
+#callPanel.mini .callActions button:is([data-call=mic],[data-call=camera]){display:none}
+#callPanel.mini .callActions span{height:34px;width:34px}
+#callPanel.mini .callActions svg{width:17px;height:17px}
+#callPanel.mini[data-phase=incoming]{width:286px}
+#callPanel.mini[data-phase=incoming] .callInfo{right:90px}
+@media(max-width:500px){
+  #callPanel.withVideo:not(.mini){width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0}
+  #callPanel.withVideo:not(.mini) .callTop{top:env(safe-area-inset-top)}
+  #callPanel.withVideo:not(.mini) .localFeed{top:calc(env(safe-area-inset-top) + 65px)}
+}
+@media(max-height:435px){
+  #callPanel .callActions{padding-bottom:9px}
+  #callPanel .callInfo{gap:1px}
+  #callPanel .callInfo .avatar{width:58px;height:58px}
+  #callPanel .callTop{height:38px}
+}
+#callPanel canvas.remoteFeed{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#callPanel.mini canvas.remoteFeed,#callPanel:not(.hasRemote) canvas.remoteFeed{visibility:hidden}

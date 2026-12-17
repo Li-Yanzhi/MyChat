@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><linearGradient id="b" x2=".3" y2="1"><stop stop-color="#177ead"/><stop offset="1" stop-color="#87d9e2"/></linearGradient>
+<g id="d"><g fill="#fff7dc"><ellipse rx="7" cy="-13" ry="13"/><ellipse rx="7" cy="13" ry="13"/><ellipse rx="13" cx="-13" ry="7"/><ellipse rx="13" cx="13" ry="7"/>
+<ellipse rx="7" cy="-13" ry="13" transform="rotate(45)"/><ellipse rx="7" cy="13" ry="13" transform="rotate(45)"/><ellipse rx="13" cx="-13" ry="7" transform="rotate(45)"/><ellipse rx="13" cx="13" ry="7" transform="rotate(45)"/></g><circle r="10" fill="#ffc331"/><path d="M-9 2Q1 9 10 0a10 10 0 0 1-19 2" fill="#ef9330"/></g></defs>
+<path fill="url(#b)" d="M0 0h100v100H0z"/>
+<path d="M70 105Q46 75 31 38m2 67L85 10M12 105 2 65m76 40-2-29" fill="none" stroke="#247755" stroke-width="3.5"/>
+<path fill="#25704a" d="M59 97q-8-29-37-26 8 24 37 26M35 100q50-54 56-56-6 41-56 56M8 100Q4 85-7 80v20z"/>
+<use href="#d" transform="translate(32 42) rotate(-19) scale(1.12)"/>
+<use href="#d" transform="translate(83 9) rotate(52) scale(.9)"/>
+<use href="#d" transform="translate(79 78) rotate(65)"/>
+<use href="#d" transform="translate(2 81) rotate(-14) scale(.77)"/>
+</svg>

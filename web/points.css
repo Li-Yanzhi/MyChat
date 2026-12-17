@@ -1,0 +1,69 @@
+#toolbar [data-do=redPacket]{color:#e45140}
+#toolbar [data-do=payment]{color:#13a36e}
+#toolbar{overflow-x:auto;scrollbar-width:none}
+#toolbar::-webkit-scrollbar{display:none}
+@media(max-width:720px){
+  #toolbar{gap:clamp(2px,1vw,7px);padding-inline:7px;justify-content:space-between}
+  #toolbar .tool{width:clamp(26px,8vw,35px)}
+  #toolbar .space{display:none}
+}
+.packet:has(>.pointCard){width:238px}
+.pointCard{display:block;width:100%;max-width:100%;overflow:hidden;text-align:left;background:var(--paper);border-radius:8px;border:1px solid var(--line)}
+.pointFace{display:flex;align-items:center;gap:13px;padding:15px 17px;color:white;background:#db771c}
+.pointFace>span{min-width:0;flex:1}
+.pointFace strong,.ledgerRow small,.pointContact small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pointFace strong{font-weight:550;font-size:16px}
+.pointFace small{color:#fffe;font-size:12px}
+.pointFace svg{stroke-width:1.35}
+.pointCard.pt-request .pointFace{background:#158665}
+.pointCard:is(.pt-red,.pt-lucky) .pointFace{background:linear-gradient(110deg,#dc4133,#ec6043)}
+.pointCard:is(.pt-red,.pt-lucky) svg{color:#ffe6ac;fill:#be3429}
+.pointCard.settled .pointFace{opacity:.8}
+.pointCard:hover .pointFace{filter:brightness(.96)}
+.pointFoot{display:flex;justify-content:space-between;align-items:center;padding:5px 13px;font-size:11px;color:var(--sub)}
+:is(.walletPanel,.pointDetail,.pointForm,.pointConfirmDialog,.pointCard){font-variant-numeric:tabular-nums}
+#modal.walletPanel{width:min(420px,94vw)}
+.balanceCard{background:radial-gradient(ellipse at 107% -10%,#5dc59577,transparent 70%),linear-gradient(112deg,#07634b,#168460);border-radius:14px;padding:20px 22px;color:white;position:relative;overflow:hidden;isolation:isolate}
+.balanceCard:after{content:"";position:absolute;border:1px solid #ffffff24;width:210px;height:210px;border-radius:50%;right:-90px;top:20px;box-shadow:0 0 0 18px #ffffff0d,0 0 0 36px #ffffff0a,0 0 0 54px #ffffff08;z-index:-1}
+.balanceCard div{display:flex;gap:8px;align-items:center;color:#ecfff5}
+.balanceCard strong{font-size:36px;display:block;line-height:1.35;letter-spacing:-.6px;margin:7px 0}
+.balanceCard small{color:#dcf7ec;font-size:12px}
+.pointShortcuts{display:grid;grid-template-columns:repeat(3,1fr);padding:11px 0;border-bottom:1px solid var(--line)}
+.pointShortcuts button{flex-direction:column;gap:6px;font-size:13px;padding:9px}
+.pointShortcuts svg{color:#179d73}
+.pointShortcuts .redPacket{color:#ea503f}
+.walletPanel h3{font-size:13px;font-weight:500;margin:18px 0 3px;color:var(--sub)}
+.ledgerRow,.pointContact{display:flex;align-items:center;width:100%;text-align:left;gap:11px;min-height:56px}
+.ledgerRow{padding:9px 3px;border-bottom:1px solid var(--line);border-radius:0}
+button.ledgerRow:hover,.pointShortcuts button:hover{background:var(--hover)}
+.ledgerRow b{font-size:14px;font-weight:550;white-space:nowrap}
+.ledgerRow .credit{color:#14a66e}
+.ledgerRow small,.pointContact small{font-size:12px}
+.ledgerRow .label,.pointContact .label{flex:1;min-width:0}
+.pointMark{width:34px;height:34px;display:grid;place-items:center;flex-shrink:0;border-radius:11px;color:#189963;background:#10a96518}
+.pointMark:is(.pt-red,.pt-lucky){color:#e95742;background:#ea504514}
+.pointMark.pt-transfer{color:#db771c;background:#db771c15}
+.pointInput,.pointChoice{display:flex;align-items:center;gap:8px;margin:12px 0}
+.pointChoice{line-height:34px;background:var(--control);padding:3px;border-radius:8px}
+.pointChoice label{flex:1;text-align:center;color:var(--sub);position:relative}
+.pointChoice input{inset:0;width:100%;height:100%;position:absolute;cursor:pointer}
+.pointChoice label:has(:checked){background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:0 1px 3px #0001}
+.pointInput{background:var(--control);padding:10px 13px;border-radius:7px;border:1px solid transparent}
+.pointInput:focus-within{border-color:var(--active)}
+.pointInput input{flex:1;text-align:right;font-size:22px;font-weight:550}
+.pointSummary{margin:16px 0 6px;text-align:center;font-size:16px}
+.pointHint{text-align:center;color:var(--sub);font-size:12px;line-height:1.75;margin:10px 0}
+.pointConfirm,.pointReceipt{display:flex;align-items:center;flex-direction:column;text-align:center;gap:8px;padding:12px;overflow-wrap:anywhere}
+.pointConfirm strong,.pointReceipt strong{font-size:32px;line-height:1.45}
+.pointConfirm strong small,.pointReceipt strong small{color:inherit}
+.pointConfirm p,.pointReceipt p{font-size:13px;color:var(--sub)}
+.pointDecline{display:flex;width:100%;padding:8px;color:var(--blue)}
+.pointDecline:hover{background:var(--hover)}
+.giftForm .primary{background:#df4637}
+.pointReceipt.envelope{padding:24px 16px 22px;border-radius:14px;background:radial-gradient(ellipse 92% 75% at 50% 0%,#ee654d 0%,#db4032 99%,#c53429 100%);color:#ffe5b7}
+.envelope .avatar{box-shadow:0 0 0 2px #ffdfaf88}
+.envelope p{color:#ffe3bb}
+.envelope h2{font-size:19px;font-weight:500}
+.openGift{margin:7px 0 0;border-radius:50%;height:72px;width:72px;color:#844619;background:linear-gradient(130deg,#ffe4a5,#edb969);box-shadow:0 5px 10px #762e2638,inset 0 0 0 4px #ffdb97,inset 0 0 0 5px #9f653554;font-weight:600;font-size:28px}
+.openGift:hover{filter:brightness(1.06)}
+.openGift:active{transform:scale(.96)}
