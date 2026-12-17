@@ -15,6 +15,7 @@ for size,pic in zip(sizes,pics):
     offset+=len(pic)
 pathlib.Path('windows/MyChat.ico').write_bytes(header+b''.join(pics))
 PY
+python3 scripts/update-sign.py windows
 dotnet build windows/MyChat.csproj -c Release -p:NuGetAudit=false
 out=windows/bin/Release/net48
 sdk="$HOME/.nuget/packages/microsoft.web.webview2/1.0.3650.58"
@@ -26,3 +27,5 @@ dotnet build windows/setup/Setup.csproj -c Release -p:NuGetAudit=false
 cp windows/setup/bin/Release/net48/MyChat-Setup.exe dist/MyChat-Setup-x64.exe
 file "$out/MyChat.exe" dist/MyChat-Setup-x64.exe
 unzip -tq dist/MyChat-Windows-x64.zip
+version=$(python3 -c 'from xml.etree.ElementTree import parse;print(parse("windows/MyChat.csproj").findtext(".//Version"))')
+python3 scripts/update-sign.py sign "$version" MyChat-Setup-x64.exe

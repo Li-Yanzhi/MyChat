@@ -18,7 +18,7 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 
 | 请求 | 请求体或参数 | 返回值及行为 |
 | --- | --- | --- |
-| GET version | 无 | `{server,macOS,windows}`。客户端用三段数字分别比较已加载的网页与当前平台安装版本 |
+| GET version | 无 | `{server,macOS,windows}`。客户端用三段数字分别比较已加载的网页与当前平台安装版本。1.6.0 起客户端自动获取 /downloads/ 下对应的 MyChat-macOS-arm64.zip 或 MyChat-Setup-x64.exe，以及同名追加 .sig 的签名文件 |
 | GET session | 无 | `{loggedIn}` |
 | POST register | `{handle,password,name?}` | 注册并建立登录会话 |
 | POST login | `{handle,password}` | 建立登录会话 |

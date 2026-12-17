@@ -28,7 +28,7 @@ ditto -xk dist/MyChat-macOS-arm64.zip "$tmp/archive"
 for app in "$tmp/MyChat.app" "$tmp/archive/MyChat.app"; do
   codesign --verify --deep --strict --verbose=2 "$app"
   test ! -e "$app/Contents/Resources/MyChatServer"
-  test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "1.4.0"
+  test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "1.6.0"
   cmp "$app/Contents/MacOS/MyChat" dist/MyChat.app/Contents/MacOS/MyChat
 done
 echo "PASS cloud-only disk image, Applications link, ZIP, signatures and version"

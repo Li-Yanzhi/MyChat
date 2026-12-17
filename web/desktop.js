@@ -11,6 +11,68 @@ function newerVersion(candidate,installed){
   }
   return false;
 }
+let pendingRelease;
+function updateCommand(action,version){
+  if(native)host(action,{version});
+  else window.chrome.webview.postMessage(action+':'+version);
+}
+function updateBusy(){
+  return activeCall||conference||recorder?.state==='recording'||!$('#shade').hidden||sending||capturing;
+}
+function prepareRelease(version,manual,snooze){
+  if(pendingRelease?.version===version){
+    pendingRelease.manual||=manual;
+    if(manual)toast('正在后台下载并验证更新…');
+    return;
+  }
+  clearTimeout(pendingRelease?.timer);
+  $('#updatePrompt')?.remove();
+  const job=pendingRelease={version,manual,snooze};
+  job.timer=setTimeout(()=>{
+    if(pendingRelease!==job)return;
+    pendingRelease=null;
+    if(job.manual)toast('更新下载超时，将自动重试');
+  },150000);
+  updateCommand('prepareUpdate',version);
+  if(manual)toast('正在后台下载并验证更新…');
+}
+window.addEventListener('mychat-update',({detail})=>{
+  const job=pendingRelease;
+  if(!job||detail?.version!==job.version)return;
+  clearTimeout(job.timer);
+  pendingRelease=null;
+  const {version,snooze}=job;
+  if(detail.state!=='ready'){
+    if(detail.state==='installError')toast('安装失败，请检查安装目录权限并重试',5000);
+    else if(job.manual)toast('更新下载或签名验证失败，将自动重试',5000);
+    return;
+  }
+  if(!job.manual&&Number(localStorage.getItem(snooze))>Date.now())return;
+  const card=document.createElement('aside');
+  card.id='updatePrompt';card.setAttribute('role','status');
+  card.innerHTML=`<div class="updateTitle">${icon('download',19)}客户端 ${e(version)} 已就绪</div>
+    <p>更新已下载并验证，重启 MyChat 即可完成安装。</p>
+    <div><button class="later">稍后提醒</button><button class="primary">重启并更新</button></div>`;
+  card.querySelector('.later').onclick=()=>{
+    localStorage.setItem(snooze,String(Date.now()+86400000));card.remove();
+  };
+  card.querySelector('.primary').onclick=async ev=>{
+    if(updateBusy())return toast('请先完成当前操作，再重启应用');
+    const button=ev.currentTarget;
+    button.disabled=true;
+    try{
+      if(db)await save(0);
+      if(updateBusy())return toast('请先完成当前操作，再重启应用');
+      pendingRelease={version,manual:true,snooze,timer:setTimeout(()=>{
+        pendingRelease=null;toast('更新未完成，请重新检查更新');
+      },60000)};
+      updateCommand('installUpdate',version);
+      card.remove();
+    }catch{toast('无法完成更新，请稍后重试')}
+    finally{button.disabled=false}
+  };
+  $('#updatePrompt')?.remove();document.body.append(card);
+});
 let checking,checkedAt=0;
 async function checkUpdates(manual=false){
   if(!checking){
@@ -32,19 +94,22 @@ async function checkUpdates(manual=false){
     }
     const version=upgrade?release[platform]:release.server;
     const snooze='mychat.snooze.'+(upgrade?platform:'web')+'.'+version;
+    // Older desktop shells only support a one-time installer download.
+    if(upgrade&&!newerVersion('1.6.0',appVersion)&&(native||window.chrome?.webview))
+      return prepareRelease(version,manual,snooze);
     if(!manual&&Number(localStorage.getItem(snooze))>Date.now())return;
     const card=document.createElement('aside');
     card.id='updatePrompt';card.setAttribute('role','status');
     const file=platform==='macOS'?'MyChat-macOS-arm64.dmg':'MyChat-Setup-x64.exe';
     card.innerHTML=`<div class="updateTitle">${icon('download',19)}${upgrade?'客户端':'云端'}有新版本 · ${e(version)}</div>
-      <p>${upgrade?'当前客户端 '+e(appVersion)+'。下载后，请退出 MyChat 再安装。':'刷新页面即可使用最新功能。'}</p>
+      <p>${upgrade?'当前客户端 '+e(appVersion)+'。请先手动安装一次，新版将自动下载后续更新。':'刷新页面即可使用最新功能。'}</p>
       <div><button class="later">稍后提醒</button>${upgrade?`<a class="primary" href="/downloads/${file}" download>下载更新</a>`:'<button class="primary">立即刷新</button>'}</div>`;
     card.querySelector('.later').onclick=()=>{
       localStorage.setItem(snooze,String(Date.now()+86400000));card.remove();
     };
     card.querySelector('.primary').onclick=async()=>{
       if(upgrade){setTimeout(()=>card.remove(),250);return}
-      if(activeCall||recorder?.state==='recording'||!$('#shade').hidden||sending||capturing)
+      if(updateBusy())
         return toast('请先完成当前操作，再刷新页面');
       if(db)await save(0);
       location.reload();

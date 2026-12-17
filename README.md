@@ -2,6 +2,8 @@
 
 可自行部署的聊天应用，包含 Go 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
 
+1.6.0 桌面客户端会在后台下载并验证新版，完成后提示「重启并更新」。也可稍后提醒或从设置中检查更新。旧版需先手动升级一次。
+
 1.5.0 新增 SQLite、离线待发队列、送达与已读回执、多设备草稿同步、两步验证、可选加密消息、加密备份和群会议。请先了解 [加密与账号安全](PRIVACY.md)。升级前请阅读 [迁移与恢复](STORAGE.md)。另见 [开发计划](TODO.md)。
 
 ## 发送 Meme
@@ -70,16 +72,20 @@ sudo systemctl enable --now mychat
 
 ## 可选桌面端
 
-在 Apple 芯片 Mac 上安装 Xcode 命令行工具、Python 3 和 .NET SDK。使用与服务器一致的域名运行
+在 Apple 芯片 Mac 上安装 Xcode 命令行工具、Python 3、OpenSSL 和 .NET SDK。使用与服务器一致的域名运行
 
 ```sh
 export MYCHAT_HOST=chat.example.com
+# 仅首次构建时生成签名密钥，后续发布复用同一密钥
+python3 scripts/update-sign.py init
 scripts/build-windows.sh
 scripts/build-mac.sh
 (cd dist && shasum -a 256 *.exe *.zip *.dmg > SHA256SUMS)
 ```
 
-将 `dist` 中的安装包、ZIP 和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
+请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。新版本需要同步提高服务端 `desktopVersion`、macOS 版本和两个 Windows 工程的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
+
+将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
 
 ## 数据与限制
 

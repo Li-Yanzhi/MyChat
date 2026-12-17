@@ -10,12 +10,24 @@ sealed class MyChatWindow : Form
 {
     private const string Base = ServerUrl.Home;
     private WebView2 view;
+    private readonly Updater updater=new Updater();
     private bool selecting;
     private static bool Home(string url) => Trusted(url) && new Uri(url).Scheme=="https" && new Uri(url).AbsolutePath=="/";
     private async void OnMessage(object sender,CoreWebView2WebMessageReceivedEventArgs ev){
         if(selecting||!Home(ev.Source)||!Home(view.Source.AbsoluteUri))return;
         string command;
         try{command=ev.TryGetWebMessageAsString();}catch{return;}
+        if(command!=null && System.Text.RegularExpressions.Regex.IsMatch(command,@"\A(prepareUpdate|installUpdate):[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z")){
+            var version=command.Split(':')[1];
+            bool install=command.StartsWith("installUpdate:");
+            if(install&&!ContainsFocus)return;
+            string state=await updater.Request(Base,version,install);
+            if(state!=null&&!IsDisposed&&!view.IsDisposed&&Home(view.Source.AbsoluteUri)){
+                try{await view.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('mychat-update',{detail:{version:'"+version+"',state:'"+state+"'}}))");}
+                catch(InvalidOperationException){}
+            }
+            return;
+        }
         if(command==null||!command.StartsWith("capture:")||!Guid.TryParseExact(command.Substring(8),"D",out var id))return;
         selecting=true;
         string image="";

@@ -7,6 +7,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let home = URL(string:serverURL)!
     private(set) var window: NSWindow!
     private(set) var web: WKWebView!
+    private let updater=MacUpdater()
     private var captureTask: Process?
     var downloads = [ObjectIdentifier: (working: URL, final: URL)]()
 #if SMOKE_TEST
@@ -157,6 +158,10 @@ extension Desktop: WKScriptMessageHandler {
               let payload = message.body as? [String: Any], let action = payload["action"] as? String else { return }
         let text = payload["text"] as? String ?? ""
         switch action {
+        case "prepareUpdate","installUpdate":
+            if let version=payload["version"] as? String {
+                updater.request(version,install:action=="installUpdate",from:self)
+            }
         case "copy":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -183,6 +188,15 @@ extension Desktop: UNUserNotificationCenterDelegate {
 enum MyChatApp {
     @MainActor
     static func main() {
+        if CommandLine.arguments.count==3, CommandLine.arguments[1]=="--finish-update",
+           let previous=Int32(CommandLine.arguments[2]), previous>1 {
+            for _ in 0..<300 {
+                if kill(previous,0) != 0 { break }
+                usleep(100000)
+            }
+            try? MacRelease.run("/usr/bin/open",[Bundle.main.bundlePath])
+            return
+        }
         let app = NSApplication.shared
         let desktop = Desktop()
 #if SMOKE_TEST

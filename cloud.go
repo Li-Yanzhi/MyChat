@@ -23,8 +23,8 @@ import (
 	"unicode/utf8"
 )
 
-const serverVersion = "1.5.0"
-const desktopVersion = "1.4.0"
+const serverVersion = "1.6.0"
+const desktopVersion = "1.6.0"
 
 type loginRecord struct{ UID, Salt, Hash string }
 type accounts struct {
@@ -147,7 +147,7 @@ func serveCloud(dir string) error {
 	return nil
 }
 
-var downloadFiles = map[string]bool{"MyChat-macOS-arm64.dmg": true, "MyChat-macOS-arm64.zip": true, "MyChat-Windows-x64.zip": true, "MyChat-Setup-x64.exe": true, "SHA256SUMS": true}
+var downloadFiles = map[string]bool{"MyChat-macOS-arm64.dmg": true, "MyChat-macOS-arm64.zip": true, "MyChat-Windows-x64.zip": true, "MyChat-Setup-x64.exe": true, "SHA256SUMS": true, "MyChat-macOS-arm64.zip.sig": true, "MyChat-Setup-x64.exe.sig": true}
 
 func (e *endpoint) cloudRoute(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path

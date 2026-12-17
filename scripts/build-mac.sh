@@ -24,8 +24,10 @@ echo "Building MyChat for macOS…"
 flags=(-target arm64-apple-macosx13.0 -module-cache-path "$PWD/build/mac-cache")
 if [[ "$*" == --smoke ]]; then flags+=(-D SMOKE_TEST mac/SmokeTest.swift); fi
 swiftc "${flags[@]}" -O -whole-module-optimization \
-  build/ServerUrl.swift mac/Desktop.swift mac/Browser.swift mac/Menus.swift -o "$macos/MyChat"
+  build/ServerUrl.swift mac/Updater.swift mac/Desktop.swift mac/Browser.swift mac/Menus.swift -o "$macos/MyChat"
 plutil -lint mac/Info.plist
+python3 scripts/update-sign.py mac
+cp build/update.der "$resources/"
 cp mac/Info.plist "$app/Contents/"
 if [[ "$*" == --smoke ]]; then
   plutil -replace CFBundleIdentifier -string local.mychat.desktop.smoke "$app/Contents/Info.plist"
@@ -54,5 +56,8 @@ hdiutil verify -quiet "$tmp/$name.dmg"
 if [[ -e "$out/MyChat.app" ]]; then mv "$out/MyChat.app" "$tmp/previous.app"; fi
 mv "$app" "$out/MyChat.app"
 mv "$tmp/$name.dmg" "$tmp/$name.zip" "$out/"
+if [[ "$out" == dist ]]; then
+  python3 scripts/update-sign.py sign "$(plutil -extract CFBundleShortVersionString raw mac/Info.plist)" "$name.zip"
+fi
 echo "Created $out/MyChat.app"
 (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

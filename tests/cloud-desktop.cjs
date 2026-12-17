@@ -91,6 +91,41 @@ async function main(){
     console.log('PASS',platform,'login gate, version check, screenshot preview, cancel, send and settings');
     await p.close();
   }
+  for(const platform of ['Mac','Windows']){
+    const p=await browser.newPage({userAgent:'Mozilla/5.0 MyChat'+platform+'/1.6.0'});
+    p.setDefaultTimeout(8000);
+    p.on('pageerror',e=>errors.push(e.message));
+    await p.addInitScript(platform=>{
+      window.commands=[];
+      if(platform==='Mac')window.webkit={messageHandlers:{host:{postMessage:m=>window.commands.push(m.action+':'+m.version)}}};
+      else (window.chrome||={}).webview={postMessage:m=>window.commands.push(m)};
+    },platform);
+    await p.route('**/api/version',r=>r.fulfill({json:{server:'1.6.0',macOS:'1.7.0',windows:'1.7.0'}}));
+    await p.goto(url);
+    const report=state=>p.evaluate(state=>window.dispatchEvent(new CustomEvent('mychat-update',{detail:{version:'1.7.0',state}})),state);
+    await p.waitForFunction(()=>commands.includes('prepareUpdate:1.7.0'));
+    const prompt=p.locator('#updatePrompt');
+    assert.equal(await prompt.count(),0);
+    await report('failed');
+    assert.equal(await prompt.count(),0);
+    await p.evaluate(()=>checkUpdates());
+    await report('ready');
+    assert.equal(await prompt.locator('.primary').innerText(),'重启并更新');
+    await prompt.locator('.later').click();
+    await p.evaluate(()=>checkUpdates());
+    await report('ready');
+    assert.equal(await prompt.count(),0);
+    await p.evaluate(()=>checkUpdates(true));
+    await report('ready');
+    await p.evaluate(()=>{conference={}});
+    await prompt.locator('.primary').click();
+    assert.equal(await p.evaluate(()=>commands.includes('installUpdate:1.7.0')),false);
+    await p.evaluate(()=>{conference=null});
+    await prompt.locator('.primary').click();
+    assert.equal(await p.evaluate(()=>commands.filter(c=>c==='installUpdate:1.7.0').length),1);
+    console.log('PASS',platform,'automatic prepare, failure, ready, defer, meeting guard, restart');
+    await p.close();
+  }
   assert.deepEqual(errors,[]);
 }
 main().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
