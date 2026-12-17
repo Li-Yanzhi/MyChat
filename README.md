@@ -4,6 +4,20 @@
 
 1.5.0 新增 SQLite、离线待发队列、送达与已读回执、多设备草稿同步、两步验证、可选加密消息、加密备份和群会议。请先了解 [加密与账号安全](PRIVACY.md)。升级前请阅读 [迁移与恢复](STORAGE.md)。另见 [开发计划](TODO.md)。
 
+## 界面预览
+
+以下截图使用虚构账号和示例消息。点击图片可查看原图。
+
+[![群聊中查看集合公告、周末目的地投票和已读回执](docs/screenshots/group.png)](docs/screenshots/group.png)
+
+| 好友聊天 | 通讯录 |
+| --- | --- |
+| [![好友分享海边日落图片并用爱心回应](docs/screenshots/chat.png)](docs/screenshots/chat.png) | [![按标签查找好友并查看个人资料](docs/screenshots/contacts.png)](docs/screenshots/contacts.png) |
+
+| 朋友圈 | 登录与下载 |
+| --- | --- |
+| [![朋友圈里的图文动态、点赞与评论](docs/screenshots/moments.png)](docs/screenshots/moments.png) | [![账号登录、注册和 Windows 与 macOS 客户端下载入口](docs/screenshots/welcome.png)](docs/screenshots/welcome.png) |
+
 ## 本机试用
 
 需要 Linux 或 macOS、Go 1.24+、Bash 和 gzip。下载源码，在项目根目录运行
