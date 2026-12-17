@@ -1,0 +1,13 @@
+.faceTabs,.memeTitle{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.faceTabs button,.memeTitle button{padding:5px 12px;border-radius:8px;font-weight:600}
+.faceTabs button:hover,.faceTabs button[aria-pressed=true],.memeGrid button:hover{background:var(--hover)}
+.faceTabs button[aria-pressed=true]{color:var(--accent)}
+.faceTabs button:nth-child(3),.memeTitle button{margin-left:auto;color:var(--blue)}
+#pop.memePanel{width:min(400px,95vw);max-height:80vh;overflow:auto}
+#pop.memePanel.hasCustom{height:min(380px,80vh)}
+.myMemes,.memeTitle{color:var(--sub);font-size:12px}
+.memeTitle{margin:10px 0 6px}
+.memeGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.memeGrid button{position:relative;border-radius:10px;padding:3px;aspect-ratio:1}
+.memeGrid img{display:block;width:100%;height:100%;border-radius:8px;object-fit:contain}
+.memeGrid span{position:absolute;top:0;right:0;background:var(--red);color:white;border-radius:50%;width:20px;line-height:20px;font-size:18px}

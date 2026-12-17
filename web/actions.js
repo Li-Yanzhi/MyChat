@@ -49,7 +49,7 @@ const actionMap={
   },
   emoji(id,el){
     const symbols='😀 😄 😁 😂 🤣 😊 😌 😍 🥰 😘 😎 😇 🙂 🙃 🤔 🧐 😏 😋 😜 😅 🥹 🥺 😭 😢 😔 😳 😤 😡 🫣 🤗 🤫 🤭 😴 🤯 😱 👻 🎃 🤖 🐶 🐱 🐰 🐼 🐣 🐳 🌸 🌹 🌻 🍀 ☀️ 🌙 ⭐️ 🌈 🍉 🍎 ☕️ 🍺 🍰 🍜 🎂 🎉 🎁 🎈 🎵 ❤️ 🧡 💛 💚 💙 💜 💔 💯 💪 🙏 🤝 👏 👍 👎 👋 🫶 ✌️ 👌 🔥 ✨'.split(' ');
-    pop(el,`<div class="emojiTitle">表情</div><div class="emojiGrid">${symbols.map(s=>`<button data-do="insert" data-id="${s}">${s}</button>`).join('')}</div>`,'emojiPanel');
+    pop($('#toolbar [data-do="emoji"]'),`${faceTabs(false)}<div class="emojiGrid">${symbols.map(s=>`<button data-do="insert" data-id="${s}">${s}</button>`).join('')}</div>`,'emojiPanel');
   },
   insert:insertText,send:sendText,
   msg(id,el){messageMenu(id,el)},

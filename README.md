@@ -4,6 +4,16 @@
 
 1.5.0 新增 SQLite、离线待发队列、送达与已读回执、多设备草稿同步、两步验证、可选加密消息、加密备份和群会议。请先了解 [加密与账号安全](PRIVACY.md)。升级前请阅读 [迁移与恢复](STORAGE.md)。另见 [开发计划](TODO.md)。
 
+## 发送 Meme
+
+在单聊或群聊中点开笑脸，选择 **Meme**，点击图片即可发送。点「＋ 添加」可一次导入多张 PNG、JPG、WebP 或 GIF，每张最多 10 MB。点「管理」可移除自定义图片。
+
+自定义图库按账号保存在当前浏览器或客户端中，清除站点数据会移除图库。发送时才会上传图片，移除图库中的图片不会撤回已发消息。
+
+内置 10 张原创猫咪梗图，灵感来自 [Imgflip 热门模板](https://imgflip.com/memetemplates)，包括 This Is Fine、Absolute Cinema、Two Buttons、Drake Hotline Bling、Disaster Girl、Trade Offer、Change My Mind、Left Exit 12 Off Ramp、Is This A Pigeon 和 Epic Handshake。
+
+![Meme 图库](docs/screenshots/memes.png)
+
 ## 界面预览
 
 以下截图使用虚构账号和示例消息。点击图片可查看原图。

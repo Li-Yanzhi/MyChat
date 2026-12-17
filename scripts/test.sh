@@ -15,6 +15,7 @@ if [[ "${1:-}" == "--ui" ]]; then
   node tests/points.cjs
   node tests/social.cjs
   node tests/offline.cjs
+  node tests/memes.cjs
   node tests/privacy.cjs
   node tests/meeting.cjs
 fi
