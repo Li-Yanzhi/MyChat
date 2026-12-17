@@ -30,3 +30,15 @@
 .historyFilters input,.historyFilters select{color:var(--ink);background:var(--control);min-width:0;padding:5px;border-radius:6px;font:inherit}.historyFilters button{color:var(--blue)}
 
 .device{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:14px 0}.device strong{color:var(--accent)}.device small{display:block;color:var(--sub);margin-top:4px}.device button{padding:12px}
+
+#outbox{margin-right:auto;color:var(--blue);font-size:12px}.queueRow{padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.queueRow button{padding:6px}.queueRow small,.receipt{font-size:12px;color:var(--sub)}.receipt:hover{color:var(--blue)}
+
+.codes,.finger,.codeSheet code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--control);border-radius:7px;padding:10px;user-select:text}.sealed{padding:12px 16px;display:flex;gap:7px;align-items:center;border-radius:10px;background:var(--paper);color:var(--blue)}.sent .sealed{background:var(--mint);color:#124527}
+#otpCanvas{width:210px;height:210px;image-rendering:pixelated}#secretText{margin:12px 0}#secretFile,#backupInput{width:100%;font:inherit;color:var(--sub)}#modal summary{cursor:pointer;padding:9px;color:var(--blue);background:var(--control);border-radius:7px;margin:5px 0;overflow-wrap:anywhere}#modal details p{overflow-wrap:anywhere;user-select:text}
+
+#conference{position:fixed;inset:0;display:flex;flex-direction:column;background:#11191e;color:white;z-index:110;padding:24px;gap:15px}
+#conference header,#conference footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:none;color:white}#conference footer{justify-content:center}
+#conference button{padding:10px 16px;background:#35454a;border-radius:22px}#conference #leaveRoom{background:#c84040}
+#gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);flex:1;min-height:0;gap:10px}#gallery:has(.tile:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
+.tile{position:relative;background:#233137;border-radius:14px;overflow:hidden}
+.tile canvas,.tile video{height:100%;width:100%;object-fit:contain}.tile:not(.hasRemote) canvas{visibility:hidden}.tile span,.tile button{position:absolute;bottom:6px;left:6px;background:#0008;padding:4px 8px;border-radius:6px}.tile button{left:auto;right:6px;top:6px;bottom:auto;font-size:12px}

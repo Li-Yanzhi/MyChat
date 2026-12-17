@@ -30,7 +30,7 @@ const actionMap={
   history(){openDrawer('history')},closeDrawer,
   filterHistory(id,el){$('.tabs .on').classList.remove('on');el.classList.add('on');filterHistory()},
   pin:id=>flip('pin',id),mute:id=>flip('mute',id),
-  read(id){const c=chatBy(id);p.seen[id]=last(c)?.at||0;save();render()},
+  read(id){const c=chatBy(id);p.seen[id]=last(c)?.at||0;save();render();scheduleAck()},
   hide(id){
     p.hide[id]=Math.max(last(chatBy(id))?.at||0,1);
     if(selected===id){selected=chats()[0]?.id;p.last=selected;closeDrawer();clearQuote()}
@@ -132,6 +132,7 @@ function findMessage(id){return current().messages.find(m=>m.id===id)}
 function messageMenu(id,target){
   const m=findMessage(id);
   if(!m||m.revoked)return;
+  if(m.kind==='sealed')return pop(target,[['openSealed','解锁查看','lock',id],m.from===db.me&&['revoke','撤回','revoke',id],['delete','删除','trash',id]]);
   if(m.poll)return pop(target,[['react','表情回应','smile',id],['quote','引用','reply',id]]);
   if(m.kind==='points')return pop(target,[['pointDetail','查看详情','wallet',id],['quote','引用','reply',id]]);
   pop(target,[m.kind==='text'?['copy','复制','copy',id]:['download','另存为…','download',m.file],['forward','转发','forward',id],['batch','多选转发','tick',id],['react','表情回应','smile',id],['star','收藏','star',id],['quote','引用','reply',id],'-',m.from===db.me&&['revoke','撤回','revoke',id],['delete','删除','trash',id,'danger']]);
@@ -173,8 +174,7 @@ function confirmFiles(files){
   const image=files.length===1&&f.type.startsWith('image/')?URL.createObjectURL(f):'';
   modal('发送给 '+chatName(c),`${image?'<img class="thumb" alt="图片" src="'+image+'">':''}<div class="fileList scroll">${files.map(f=>`<div>${icon('file',18)}<span class="label">${e(f.name)}</span><small>${bytes(f.size)}</small></div>`).join('')}</div>`,'发送',async()=>{
     while(files.length){
-      const up=await upload(files[0]);
-      await sendMessage(c.id,{file:up.id,kind:up.kind,name:up.name,size:up.size,text:''});
+      await enqueue(c.id,{text:''},files[0]);
       files.shift();$('.fileList>div')?.remove();
     }
   });
@@ -266,7 +266,12 @@ $search.oninput=()=>{
 document.addEventListener('input',ev=>{
   if(ev.target.classList?.contains('filter'))all('[data-filter]').forEach(el=>el.hidden=!matches(el.dataset.filter,ev.target.value.trim()));
 });
-$body.onscroll=()=>{if($body.scrollHeight-$body.clientHeight-$body.scrollTop<50)$('#newNotice').hidden=true};
+$body.onscroll=()=>{
+  if($body.scrollHeight-$body.clientHeight-$body.scrollTop<50){
+    $('#newNotice').hidden=true;
+    if(db&&current()&&active()&&unread(current())){markSeen();renderList();renderRail()}
+  }
+};
 document.addEventListener('paste',ev=>{
   if(!db||!$('#shade').hidden||!active()||ev.target===$search)return;
   const files=[...ev.clipboardData.files];if(files.length){ev.preventDefault();confirmFiles(files)}

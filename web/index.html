@@ -23,6 +23,9 @@
   <script defer src="/desktop.js"></script>
   <link rel="stylesheet" href="/social.css">
   <script defer src="/social.js"></script>
+  <script defer src="/sync.js"></script>
+  <script defer src="/privacy.js"></script>
+  <script defer src="/meeting.js"></script>
 </head>
 <body>
 <div id="start"><div class="spinner"></div></div>
@@ -42,7 +45,7 @@
       <div id="toolbar"></div>
       <div id="quoted" hidden></div>
       <textarea id="compose" maxlength="16000" aria-label="消息" spellcheck="false"></textarea>
-      <div id="sendrow"><span id="keyTip"></span><button id="send" data-do="send">发送</button></div>
+      <div id="sendrow"><button id="outbox" data-do="outbox" hidden></button><span id="keyTip"></span><button id="send" data-do="send">发送</button></div>
     </footer>
     <aside id="drawer" hidden></aside>
     <div id="drop" hidden>松开以发送文件</div>

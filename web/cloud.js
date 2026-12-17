@@ -39,14 +39,22 @@ function cloudLogin(){
         <label>MyChat 账号<input id="handle" name="username" maxlength="24" required autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="请输入账号"></label>
         <label id="nameLabel" hidden>昵称<input id="displayName" maxlength="40" autocomplete="nickname" placeholder="选填，默认使用账号"></label>
         <label>密码<input id="password" name="password" required type="password" autocomplete="current-password" minlength="10" maxlength="96" placeholder="请输入密码"></label>
+        <label id="factorLabel" hidden>动态验证码或恢复码<input id="factor" autocomplete="one-time-code" maxlength="48"></label>
         <div id="authError" role="alert"></div><button class="authSubmit" type="submit">登录网页版</button>
       </form>
-      <p class="securityNote">消息存储在云端，未采用端到端加密。</p>
+      <button class="link" id="resetAccount">使用恢复码重设密码</button>
+      <p class="securityNote">普通消息保存在云端。敏感内容请使用加密发送。</p>
       ${platform||document.body.dataset.webOnly?'':`<div class="downloadTitle">下载桌面客户端</div>${downloads()}`}
     </div></section></section>`;
-  let register=false;
+  let register=false,reset=false;
+  $('#resetAccount').onclick=()=>{
+    mode(false);reset=true;$('#factorLabel').hidden=false;
+    $('#password').placeholder='请输入新密码';$('#password').autocomplete='new-password';
+    $('.authSubmit').textContent='重设密码并退出所有旧设备';
+    $('#authError').textContent='填写账号、新密码和一次性恢复码。重设将停用旧的两步验证和恢复码。';
+  };
   function mode(create){
-    register=create;
+    register=create;reset=false;$('#factorLabel').hidden=true;
     $('#signin').classList.toggle('chosen',!create);$('#signup').classList.toggle('chosen',create);
     $('#nameLabel').hidden=!create;
     $('#handle').placeholder=create?'3–24 位，字母开头，可用数字和下划线':'请输入账号';
@@ -62,10 +70,10 @@ function cloudLogin(){
     const button=$('.authSubmit');if(button.disabled)return;
     button.disabled=true;$('#authError').textContent='';
     try{
-      await api(register?'register':'login',{handle:$('#handle').value,password:$('#password').value,name:register?$('#displayName').value:''});
+      await api(reset?'reset':register?'register':'login',{code:$('#factor').value.trim(),recovery:$('#factor').value.trim(),handle:$('#handle').value,password:$('#password').value,name:register?$('#displayName').value:''});
       $('#password').value='';
       const state=await api('state');setup(state);box.replaceChildren();
-    }catch(err){$('#authError').textContent=err.message||'连接失败，请重试'}
+    }catch(err){if(err.status===401)$('#factorLabel').hidden=false;$('#authError').textContent=err.message||'连接失败，请重试'}
     finally{button.disabled=false}
   };
 }

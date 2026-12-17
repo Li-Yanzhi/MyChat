@@ -221,7 +221,7 @@ func TestChatPrivacyAndRestart(t *testing.T) {
 	if g2.state(t).Chats[1].Messages[0].Text != "私密消息" {
 		t.Fatal("lost message on restart")
 	}
-	for _, name := range []string{"chat.json", "prefs-owner.json"} {
+	for _, name := range []string{databaseName, "prefs-owner.json"} {
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil || info.Mode().Perm() != 0600 {
 			t.Fatal("private data file permissions")

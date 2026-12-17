@@ -1,0 +1,97 @@
+# MyChat 云端接口
+
+网页、Mac 和 Windows 连接同一个 HTTPS 站点。账号和聊天数据保存在服务端。账号通过会话 Cookie 验证，服务端只保存会话令牌摘要。所有 POST 都需要请求头 `X-MyChat-Client: 1`，默认使用 JSON。除登录、注册、会话状态、版本和注销外，所有下列操作都要求有效登录。文件下载同样使用会话 Cookie。未登录返回 HTTP 401。
+
+## 开发验证
+
+使用 Go 1.24 或更新版本。开发环境不设置 `MYCHAT_HOST` 时，服务仅在回环地址监听，仍然需要注册和登录。不要指向历史聊天资料目录。
+
+```sh
+mkdir -p build
+CGO_ENABLED=0 go build -o build/cloud-local .
+MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
+```
+
+## HTTP 接口
+
+路径前缀为 `/api/`。时间戳为 Unix 毫秒，ID 为字符串。失败时返回非 2xx 状态和 `{"error":"中文说明"}`。
+
+| 请求 | 请求体或参数 | 返回值及行为 |
+| --- | --- | --- |
+| GET version | 无 | `{server,macOS,windows}`。客户端用三段数字分别比较已加载的网页与当前平台安装版本 |
+| GET session | 无 | `{loggedIn}` |
+| POST register | `{handle,password,name?}` | 注册并建立登录会话 |
+| POST login | `{handle,password}` | 建立登录会话 |
+| POST logout | `{}` | 作废当前会话 |
+| POST devices | `{}` | 返回本账号未过期的 `items[]`，包括设备名称、创建时间、过期时间、本机会话标记和管理 ID |
+| POST signoutDevice | `{id}` | 按管理 ID 作废本账号的其他会话，已建立的消息长轮询也会检查登录 |
+| POST friend | `{id,text?}` | 按账号名申请好友，验证消息最多 120 字 |
+| POST answerFriend | `{id,enabled}` | 按用户 ID 接受或忽略请求 |
+| GET state | 可选 `?since=版本&callable=1` | 返回当前用户可见的完整快照。版本相同则等待更新，15 秒无变更仅返回 `{version}`。支持通话的设备附带 `callable=1` |
+| POST points | `{actor,chat,id,kind,amount,count,text?}` | 创建积分订单，返回服务器生成的消息 ID |
+| POST settle | `{actor,chat,id,kind}` | 领取、支付、拒绝或取消，返回订单 ID |
+| POST signal | `{to,call,type,data?}` | 一对一通话信令，最多 100 KiB，返回 `{seq}` |
+| POST profile | `{name,avatar,bio,region?,gender?}` | 名称 1 至 40 字，签名至多 160 字。头像可用内置资源名或已上传的图片 ID |
+| POST prefs | JSON 对象 | 最高 512 KiB。新客户端附带 X-MyChat-Actor 和 X-MyChat-Prefs，版本冲突返回 409，重新读取合并后提交。成功后通知其他设备 |
+| POST ack | `{actor,acks:[{chat,delivered,read}]}` | 每批最多 100 个会话，进度按会话内从头计数，只增不减 |
+| POST readPrivacy | `{enabled}` | 开启后对其他成员隐藏本人的已读进度 |
+| POST chat | `{members,name?}` | 自动加入自己。重复的单聊和个人会话返回已有 `{id}`，群聊可重建 |
+| POST edit | `{chat,name?,add?}` | 修改群名称或追加成员，返回 `{id}`，群名称至多 120 字 |
+| POST group | `{chat,kind,id?,text?}` | 群主操作 `notice`、`transfer`、`remove`、`dissolve` 或普通成员 `leave` |
+| POST groupCode | `{chat,kind?}` | 群主读取或创建 7 天群邀请，`reset` 重置，`revoke` 停用 |
+| POST previewCode / joinCode | `{id}` | 凭邀请密钥预览群资料或确认加入。群邀请密钥不出现在消息快照中 |
+| POST forwardBatch | `{chat,id,ids}` | 从源会话 chat 向目标会话 id 按原序转发 ids 指向的最多 30 条普通消息，整批成功或失败 |
+| POST react | `{chat,id,text}` | 设置或切换表情回应 |
+| POST poll | `{chat,text,options}` | 群内实名单选，主题 1 至 100 字、2 至 8 个不同选项，每项 1 至 60 字 |
+| POST vote | `{chat,id,amount}` | 选项编号从 1 开始，每人 1 票 |
+| POST closePoll | `{chat,id}` | 群主或发起人关闭投票 |
+| POST send | `{chat,text?,kind?,file?,reply?,actor?,id?}` | 返回 `{id}`。消息可包含附件 ID 和同一会话中的被引用消息 ID |
+| POST revoke | `{chat,id}` | 仅能撤回自己的普通消息，不含交易和投票 |
+| POST upload | multipart/form-data，首个字段为 `file` | 单文件最多 10 MiB，返回 `{id,name,size,kind}` |
+| GET file/&lt;id&gt; | 可选 `?download=1` | 上传者、消息接收者及有权限查看关联公开资料或动态的用户可读。支持 Range 与 HEAD |
+| POST post | `{text,files}` | 发布动态，最多 9 个图片 ID，返回 `{id}` |
+| POST like | `{id}` | 切换点赞状态 |
+| POST comment | `{id,text}` | 添加评论 |
+| POST removePost | `{id}` | 仅能删除自己的动态 |
+
+文本、评论和动态内容每条至多 16,000 字。站点最多 500 个账号。建议在小范围内使用，完整快照和磁盘写入开销会随聊天记录增加。
+
+## 重试和增量同步
+
+- 发送时使用当前账号 ID 作为 `actor`，同一会话的每次新发送生成独立 UUID 作为 `id`，重试复用原编号和内容。上传时通过 `X-MyChat-Actor` 和 `X-MyChat-Request` 提供账号 ID 和请求 UUID。
+- 1.5.0 客户端可携带 `since` 和 `epoch` 请求变化消息。存在 `deltaCount` 时按消息 ID 合并，合并后总数不符则请求完整快照，进程标识改变后全量初始化。`prefsTag` 用于检测偏好写入冲突。
+- `chats[].receipts` 按成员 ID 索引已送达和已读进度。隐藏已读时，仅本人各端能同步自己的已读进度。
+
+## 快照字段
+
+- `version` 是服务版本计数，`me` 是当前账号 ID。
+- `users[]` 包含 `{id,name,handle,avatar,bio?,gender?,region?,online,callable}`。连续 45 秒以上没有有效请求的用户会被标记为离线。只有在线且声明支持通话的用户才会显示为可呼叫。
+- `chats[]` 包含 `{id,name,members,messages,leader?,notice?}`。存在 leader 的会话为群聊。其余会话成员数量为 1 表示文件传输助手，为 2 表示单聊。
+- `messages[]` 包含 `{id,from,at,text,kind,file?,name?,size?,reply?,revoked?,mentions?,reactions?,poll?}`，类型为 `text`、`image`、`voice`、`video`、`file`、`poll` 或 `points`。群内文本按 @账号 提取提醒成员 ID，回应和实名投票按用户 ID 索引。
+- `posts[]` 包含 `{id,from,at,text,files,likes,comments}`。评论字段为 `{from,at,text}`，点赞列表保存账号 ID。
+- `prefs` 仅返回当前用户的偏好。
+- `signals[]` 是发给当前用户的最近 64 条通话信令，每条保留至多 60 秒，包含 `{from,call,type,data,seq}`。服务端从会话凭据确认发送人。读取不会移除信令，客户端按递增的 `seq` 去重，初次加载时跳过已有信令。
+
+## 站内积分
+
+`wallet` 仅包含当前账号的可用积分 `balance`、初始积分 `welcome` 和按消息 ID 索引的 `orders`。积分使用整数。服务根据已提交订单计算可用余额，订单与聊天消息一并持久化。未领取的红包对收件人隐藏总额和领取明细。
+
+创建订单时，`actor` 必须是当前会话账号，`id` 使用 16–64 位随机请求编号（如 UUID），同一用户重试时复用原编号和参数。`amount` 是总积分，`count` 是份数，`text` 最多 60 字。`transfer` 和 `request` 用于好友单聊，份数为 1。`red` 为等额红包，`lucky` 为群聊拼手气红包。红包份数不能超过发送时的其他会话成员数，每份至少 1 积分。
+
+结算时使用服务器返回的订单 ID。收件人通过 `collect` 领取转账或红包，使用 `pay` 确认收款请求的支付。`decline` 可退回转账或拒绝收款请求。发起方可用 `cancel` 取消待支付的收款请求。服务器校验身份、成员资格、余额、状态和有效期。转账和红包未领取部分在发出 24 小时后释放。积分不可兑换为真实资金。
+
+## 一对一通话
+
+使用时双方都要处于在线状态并声明可通话。发起方生成独立的 `call` ID，可包含字母、数字、连字符与下划线，长度 1 至 128。第一条消息应为 `invite`，目标 `to` 为另一个账号的 ID。此后只有这两个账号可互相发送该通话的信令。数据字段 `data` 接受 JSON 对象。
+
+被叫方通过 `accept` 接听后可持续通话。双方通过 `offer`、`answer` 和 `ice` 协商 WebRTC 连接，接听前可使用 `reject` 或 `busy`，接听后使用 `end` 结束。终止信令的 `data.reason` 可区分主动取消、设备问题、超时、离开和网络中断。未接听的邀请在 60 秒后失效。每个账号最多同时发起 4 个通话，服务的信令数据共用 16 MiB 内存限额。信令不会写入聊天数据库，服务重启时会清除。浏览器通常要求安全上下文才能启用麦克风和摄像头。
+
+云端支持通话中继。双方在 `invite` 和 `accept` 的 `data.key` 中发送本次通话的 P-256 公钥（JWK）。接听后任一方可发送 `relay` 信令，双方再用同源登录 Cookie 连接 `wss://站点域名/api/relay?call=通话编号`。每方限一个连接，仅允许发起和接听时使用的登录会话。客户端以 ECDH 派生 AES-GCM 密钥。二进制包由 12 字节方向与计数器 IV、密文和 16 字节认证标签组成，附加认证数据为通话编号。密文中首字节表示心跳、音频、视频或摄像头关闭。每包上限 96 KiB。服务端不保存媒体。密钥交换依赖站点信令，未提供独立的双方身份核验。
+
+## 1.5.0 可选功能
+
+- `POST security` 返回当前账号的两步验证状态、剩余恢复码数量和可见成员的公钥。`registerKey` 注册账号公钥。`securitySetup` 与 `setOTP` 完成验证器绑定，`disableOTP` 停用，`recoveryCodes` 更换恢复码。这些设置操作要求当前密码。启用后还需有效动态验证码。
+- `POST login` 的 `code` 可提交动态验证码或一次性恢复码。`POST reset` 接受 `handle`、`password`（新密码）和 `recovery`（恢复码）。
+- `POST send` 支持 `kind=sealed`，发送时需提供 `actor`、`id` 和与当前成员列表完全一致的 `audience`。`text` 或名为 `message.pgp` 的附件存放 OpenPGP 密文。服务不负责解密或核验消息签名。
+- `POST upload` 可附带 `X-Upload-Total` 和 `X-Upload-Offset`，每片最多 1 MiB，重试必须复用上传编号。返回下一片的 `offset` 或完整文件信息。
+- `POST pushConfig`、`subscribe` 和 `unsubscribe` 管理当前登录会话的 Web Push 订阅。`GET meeting?chat=群编号` 升级 WebSocket，要求登录、同源和有效群成员身份。

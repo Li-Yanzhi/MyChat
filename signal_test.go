@@ -40,7 +40,7 @@ func TestCallIsolation(t *testing.T) {
 		t.Fatal("capability not advertised")
 	}
 	before := o.state(t).Version
-	path := filepath.Join(dir, "chat.json")
+	path := filepath.Join(dir, databaseName)
 	old, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

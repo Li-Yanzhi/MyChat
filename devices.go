@@ -66,6 +66,7 @@ func (db *database) deviceList(uid, session string) reply {
 func (db *database) removeDevice(uid, session, id string) bool {
 	for key, owner := range db.Sessions {
 		if owner == uid && key != session && db.Cloud.Expires[key] > time.Now().Unix() && tokenDigest("device/"+key) == id {
+			delete(db.Push, key)
 			delete(db.Devices, key)
 			delete(db.Cloud.Expires, key)
 			delete(db.Sessions, key)

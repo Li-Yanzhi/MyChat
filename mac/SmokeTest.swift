@@ -21,6 +21,11 @@ final class SmokeTest {
                 if((await fetch('/api/state')).status!==401)return 'FAIL anonymous state';
                 document.querySelector('#signup').click();
                 if(document.querySelector('#nameLabel').hidden)return 'FAIL registration';
+                const pgp=await library();
+                const keys=await pgp.generateKey({type:'ecc',curve:'curve25519Legacy',userIDs:[{name:'MyChat'}],format:'object'});
+                const box=await pgp.encrypt({message:await pgp.createMessage({text:'smoke'}),encryptionKeys:keys.publicKey,signingKeys:keys.privateKey});
+                const opened=await pgp.decrypt({message:await pgp.readMessage({armoredMessage:box}),decryptionKeys:keys.privateKey,verificationKeys:keys.publicKey,expectSigned:true});
+                if(opened.data!=='smoke')return 'FAIL signed messages';
                 await loadQR();
                 const link=location.origin+'/#friend=smoketest';
                 const matrix=mychatMatrix(link),side=Math.sqrt(matrix.length)*5;
@@ -39,7 +44,7 @@ final class SmokeTest {
                 });
                 host('capture',{id});
                 if(!await response)return 'FAIL screenshot cancellation bridge';
-                return 'PASS QR codec, login required, registration, installed version, media support and capture bridge';
+                return 'PASS OpenPGP, QR codec, login required, registration, installed version, media support and capture bridge';
                 """
                 let web=host.web!
                 let result=try await web.callAsyncJavaScript(ready,in:nil,contentWorld:.page) as? String ?? "FAIL login"

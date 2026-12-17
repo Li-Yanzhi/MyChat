@@ -9,10 +9,16 @@ import (
 )
 
 type params struct {
-	Options []string `json:"options"`
-	IDs     []string `json:"ids"`
-	Region  string   `json:"region"`
-	Gender  string   `json:"gender"`
+	Subscription pushDevice        `json:"subscription"`
+	Password     string            `json:"password"`
+	Code         string            `json:"code"`
+	Secret       string            `json:"secret"`
+	Audience     []string          `json:"audience"`
+	Acks         []acknowledgement `json:"acks"`
+	Options      []string          `json:"options"`
+	IDs          []string          `json:"ids"`
+	Region       string            `json:"region"`
+	Gender       string            `json:"gender"`
 	callInput
 	Actor   string   `json:"actor"`
 	Amount  int      `json:"amount"`
@@ -46,6 +52,8 @@ func (a *app) mutate(uid, action string, in params) (reply, error) {
 		return nil, errors.New("消息请控制在 16000 个字符以内")
 	}
 	switch action {
+	case "securitySetup", "recoveryCodes", "setOTP", "registerKey", "disableOTP":
+		return db.securityAction(uid, action, in)
 	case "points", "settle":
 		return db.pointAction(uid, action, in, now)
 	case "friend", "answerFriend":
@@ -121,16 +129,59 @@ func (a *app) mutate(uid, action string, in params) (reply, error) {
 		return db.react(uid, in)
 	case "forwardBatch":
 		return db.forwardBatch(uid, in, now)
+	case "readPrivacy":
+		if in.Enabled == nil {
+			return nil, errors.New("缺少设置")
+		}
+		if db.ReadPrivate == nil {
+			db.ReadPrivate = map[string]bool{}
+		}
+		db.ReadPrivate[uid] = *in.Enabled
+		return reply{}, nil
 	case "send":
 		c := db.chat(uid, in.Chat)
 		if c == nil {
 			return nil, errors.New("会话不存在或没有权限")
 		}
+		id := "m_" + randomKey()
+		if in.ID != "" {
+			if !noncePattern.MatchString(in.ID) || in.Actor != uid {
+				return nil, errors.New("发送账号或消息编号无效")
+			}
+			id = "m_" + tokenDigest("send/"+uid+"/"+c.ID+"/"+in.ID)
+			for _, old := range c.Messages {
+				if old.ID == id {
+					if !old.Revoked && (old.Text != in.Text || old.File != in.File || old.Reply != in.Reply || in.Kind != "" && old.Kind != in.Kind) {
+						return nil, errors.New("请求编号已使用")
+					}
+					return reply{"id": id}, nil
+				}
+			}
+		}
 		if in.Reply != "" && slices.IndexFunc(c.Messages, func(m message) bool { return m.ID == in.Reply && !m.Revoked }) < 0 {
 			return nil, errors.New("原消息已撤回或不存在")
 		}
-		m := message{ID: "m_" + randomKey(), From: uid, At: now, Text: in.Text, Reply: in.Reply, Kind: "text"}
-		if in.File == "" {
+		m := message{ID: id, From: uid, At: now, Text: in.Text, Reply: in.Reply, Kind: "text"}
+		if in.Kind == "sealed" {
+			if len(in.Audience) != len(c.Members) || !slices.Equal(in.Audience, c.Members) || in.Reply != "" || in.ID == "" {
+				return nil, errors.New("成员已变化，请重新加密")
+			}
+			for _, id := range c.Members {
+				if db.security(id).Public == "" {
+					return nil, errors.New("成员尚未设置加密身份")
+				}
+			}
+			if in.File != "" {
+				f, ok := db.Files[in.File]
+				if !ok || f.Owner != uid || f.Name != "message.pgp" || in.Text != "" {
+					return nil, errors.New("请上传密文附件")
+				}
+				m.File = in.File
+			} else if !strings.HasPrefix(in.Text, "-----BEGIN PGP MESSAGE-----") {
+				return nil, errors.New("密文格式无效")
+			}
+			m.Kind = "sealed"
+		} else if in.File == "" {
 			if in.Kind != "" && in.Kind != "text" {
 				return nil, errors.New("缺少附件")
 			}

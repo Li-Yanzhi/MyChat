@@ -17,3 +17,8 @@
 chat.json
 prefs-*.json
 /windows/ServerUrl.g.cs
+
+*.sqlite*
+*.db-journal
+/mychat-data/
+/legacy-export/

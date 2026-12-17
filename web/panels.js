@@ -58,13 +58,16 @@ function settings(){
     ${toggle('set','放大文字',p.large,'large')}
     ${!small()?`<div class="line"><span>发送快捷键</span>${choices('sendKey',[['enter','Enter'],['cmd','⌘ Enter']])}</div>`:''}
     ${native?toggle('set','新消息通知',p.notify,'notify')+(p.notify?toggle('set','通知显示消息内容',p.showPreview,'showPreview'):''):''}
+    ${toggle('hideRead','隐藏我的已读回执',db.readPrivate,'private')}
+    ${line('outbox','待发送消息')}
+    ${line('securityCenter','安全、加密与备份')}
     ${line('devices','登录设备管理')}
     ${line('checkUpdates','检查更新',e(appVersion||pageVersion))}
     ${line('about','关于 MyChat')}`);
 }
 function about(){
   modal('关于 MyChat',`<div class="about"><div class="logo">${icon('chat',41)}</div><h2>MyChat ${e(appVersion||pageVersion)}</h2>
-    <p class="description">云端版本 ${e(pageVersion)} · 数据保存在云端，聊天内容未做端到端加密。单文件 10 MB，每人共 50 MB。</p></div>${line('checkUpdates','检查更新')}`);
+    <p class="description">云端版本 ${e(pageVersion)} · 数据保存在云端，仅通过加密入口发送的消息采用端到端加密。单文件 10 MB，每人共 50 MB。</p></div>${line('checkUpdates','检查更新')}`);
 }
 function chooseAvatar(current){
   avatarChoice=current;

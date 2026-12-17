@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -103,7 +105,12 @@ func safeName(name string) string {
 	return name
 }
 
-func (e *endpoint) uploadFile(w http.ResponseWriter, r *http.Request, uid string) {
+func (e *endpoint) uploadFile(w http.ResponseWriter, r *http.Request, uid, session string) {
+	actor, key := r.Header.Get("X-MyChat-Actor"), r.Header.Get("X-MyChat-Request")
+	if key != "" && (uid != actor || !noncePattern.MatchString(key)) {
+		fail(w, 403, "账号或文件请求编号无效")
+		return
+	}
 	limit := maxFile
 	if e.cloud != nil {
 		limit = 10 << 20
@@ -125,8 +132,107 @@ func (e *endpoint) uploadFile(w http.ResponseWriter, r *http.Request, uid string
 		return
 	}
 	id := "f_" + randomKey()
+	if key != "" {
+		id = "f_" + tokenDigest("upload/" + uid + "/" + key)[:32]
+		e.mu.Lock()
+		existing, found := e.db.Files[id]
+		e.mu.Unlock()
+		if found && existing.Owner == uid {
+			respond(w, 200, existing.fileInfo)
+			return
+		}
+	}
 	path := filepath.Join(e.dir, "files", id)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	offset, total := int64(0), int64(0)
+	pathIn := path
+	flags := os.O_CREATE | os.O_EXCL | os.O_RDWR
+	if raw := r.Header.Get("X-Upload-Total"); raw != "" {
+		total, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || total <= 0 || total > limit || key == "" {
+			fail(w, 400, "无效的总长度")
+			return
+		}
+		offset, err = strconv.ParseInt(r.Header.Get("X-Upload-Offset"), 10, 64)
+		if err != nil || offset < 0 || offset >= total {
+			fail(w, 400, "无效的上传位置")
+			return
+		}
+		// Read the bounded chunk before acquiring the filesystem lock.
+		chunk, err := io.ReadAll(io.LimitReader(part, (1<<20)+1))
+		if err != nil || len(chunk) == 0 || len(chunk) > 1<<20 || int64(len(chunk))+offset > total {
+			fail(w, 400, "分片无效")
+			return
+		}
+		e.chunks.Lock()
+		defer e.chunks.Unlock()
+		e.mu.Lock()
+		prior, found := e.db.Files[id]
+		e.mu.Unlock()
+		if found {
+			respond(w, 200, prior.fileInfo)
+			return
+		}
+		dir := filepath.Join(e.dir, "pending")
+		if os.MkdirAll(dir, 0700) != nil {
+			fail(w, 500, "上传暂存失败")
+			return
+		}
+		prefix := tokenDigest(uid)[:16] + "-"
+		pathIn = filepath.Join(dir, prefix+id)
+		var used, personal int64
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			fail(w, 500, "无法检查分片")
+			return
+		}
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil {
+				if time.Since(info.ModTime()) > 24*time.Hour {
+					os.Remove(filepath.Join(dir, entry.Name()))
+					continue
+				}
+				used += info.Size()
+				if strings.HasPrefix(entry.Name(), prefix) {
+					personal += info.Size()
+				}
+			}
+		}
+		size := int64(0)
+		if st, err := os.Stat(pathIn); err == nil {
+			size = st.Size()
+		}
+		if size != offset && size < total {
+			respond(w, 200, reply{"offset": size})
+			return
+		}
+		if size < total {
+			if used+int64(len(chunk)) > 100<<20 || personal+int64(len(chunk)) > 20<<20 {
+				fail(w, 413, "分片空间不足")
+				return
+			}
+			f, err := os.OpenFile(pathIn, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				fail(w, 500, "分片暂存失败")
+				return
+			}
+			_, err = f.Write(chunk)
+			if err == nil {
+				err = f.Sync()
+			}
+			f.Close()
+			if err != nil {
+				fail(w, 500, "无法保存分片")
+				return
+			}
+			size += int64(len(chunk))
+			if size < total {
+				respond(w, 200, reply{"offset": size})
+				return
+			}
+		}
+		flags = os.O_RDWR
+	}
+	f, err := os.OpenFile(pathIn, flags, 0600)
 	if err != nil {
 		fail(w, 500, "无法创建附件")
 		return
@@ -138,7 +244,14 @@ func (e *endpoint) uploadFile(w http.ResponseWriter, r *http.Request, uid string
 			_ = os.Remove(path)
 		}
 	}()
-	size, err := io.Copy(f, io.LimitReader(part, limit+1))
+	size := total
+	if total == 0 {
+		size, err = io.Copy(f, io.LimitReader(part, limit+1))
+	} else if err = os.Rename(pathIn, path); err != nil {
+		keep = true
+		fail(w, 500, "无法合并分片")
+		return
+	}
 	if size > limit && e.cloud != nil {
 		fail(w, 413, "单个附件不能超过 10 MB")
 		return
@@ -162,7 +275,7 @@ func (e *endpoint) uploadFile(w http.ResponseWriter, r *http.Request, uid string
 	info := fileInfo{ID: id, Name: name, Size: size, Kind: kind}
 
 	e.mu.Lock()
-	if !e.allowed(uid) {
+	if !e.allowed(uid) || e.db.Sessions[session] != uid {
 		e.mu.Unlock()
 		fail(w, 403, "请重新登录")
 		return

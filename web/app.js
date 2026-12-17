@@ -35,21 +35,24 @@ async function api(path,data,opts={}){
 function save(wait=170){
   clearTimeout(saveTimer);
   if(wait){saveTimer=setTimeout(()=>save(0),wait);return}
-  const data=JSON.stringify(p);
-  if(new Blob([data]).size>512*1024){toast('偏好或草稿已达 512 KB，请清理后重试',5000);return}
-  lastSave=lastSave.then(()=>api('prefs',null,{method:'POST',headers:{'Content-Type':'application/json'},body:data})).catch(err=>{toast('偏好或草稿保存失败，正在重试',3500);save(4000)});
+  lastSave=lastSave.then(commitPrefs).catch(err=>{
+    if(err.status===401||err.status===403)return;
+    if(err.status!==409)toast('偏好或草稿保存失败，正在重试',3500);
+    save(err.status===409?300:4000);
+  });
   return lastSave;
 }
 function setup(state){
   db=state;
   p={theme:'system',notify:false,sendKey:'enter',side:267,height:172,first:Date.now(),seen:{},pin:{},mute:{},hide:{},del:{},clear:{},draft:{},aliases:{},tags:{},stars:[],...state.prefs};
   delete p.demo;delete p.samples;
+  prefsBase=structuredClone(p);prefsTag=state.prefsTag;
   applyTheme();
   const first=chats().find(c=>!self(c))||chats()[0];
   selected=chatBy(p.last)?.id||first?.id;
   $('#start').hidden=true;$('#app').hidden=false;
-  markSeen();
-  render(true);save();
+  mergeRead();markSeen();
+  render(true);save();startSync();
   window.handleSignals?.(state.signals||[],true);
   poll();
   openInvite();
@@ -72,7 +75,7 @@ const others=c=>c.members.filter(id=>id!==db.me);
 const chatName=c=>self(c)?'文件传输助手':c.name||others(c).map(display).join('、')||'群聊';
 const messages=c=>c.messages.filter(m=>m.at>(p.clear[c.id]||0)&&!p.del[m.id]);
 const last=c=>messages(c).at(-1);
-const preview=m=>!m?'':m.revoked?'撤回了一条消息':m.poll?'[投票] '+m.text:m.kind==='points'?pointPreview(m):m.kind==='text'?m.text:({image:'[图片]',file:'[文件] '+m.name,video:'[视频]',voice:'[语音]'})[m.kind]||'[文件]';
+const preview=m=>!m?'':m.revoked?'撤回了一条消息':m.kind==='sealed'?'[加密消息]':m.poll?'[投票] '+m.text:m.kind==='points'?pointPreview(m):m.kind==='text'?m.text:({image:'[图片]',file:'[文件] '+m.name,video:'[视频]',voice:'[语音]'})[m.kind]||'[文件]';
 const mentioned=m=>m.mentions?.includes(db.me);
 const unread=c=>messages(c).filter(m=>m.from!==db.me&&m.at>(p.seen[c.id]||0)&&!m.revoked).length;
 const active=()=>view==='chats'&&(!small()||document.body.classList.contains('detail'));
@@ -84,13 +87,24 @@ function chats(){
 function markSeen(){
   const c=current();
   if(!active()||!c||document.hidden)return;
+  if(rendered===c.id&&$body.scrollHeight-$body.scrollTop-$body.clientHeight>85)return;
+  scheduleAck();
   const at=last(c)?.at||0;
   if(p.seen[c.id]!==at){p.seen[c.id]=at;save()}
 }
 function applyUpdate(state){
   if(state.me&&state.me!==db.me){location.reload();return}
-  if(!state.me||state.version<=db.version)return;
-  const prev=db;db=state;
+  if(!state.me)return;
+  if(state.epoch!==db.epoch){location.reload();return}
+  if(state.version<=db.version)return;
+  for(const c of state.chats){
+    if(c.deltaCount==null)continue;
+    const merged=new Map((chatBy(c.id)?.messages||[]).map(m=>[m.id,m]));
+    for(const m of c.messages)merged.set(m.id,m);
+    if(merged.size!==c.deltaCount){refresh().catch(fail);return}
+    c.messages=[...merged.values()];
+  }
+  const prev=db;db=state;rebasePrefs(state);mergeRead();scheduleAck();
   if(typeof activeCall!=='undefined'&&activeCall&&user(activeCall.peer).blocked)activeCall.finish('已限制对方访问');
   window.handleSignals?.(state.signals||[]);
   for(const c of db.chats){
@@ -108,7 +122,7 @@ async function refresh(){applyUpdate(await api('state'))}
 async function poll(){
   for(;;){
     try{
-      const state=await api('state?since='+db.version);
+      const state=await api('state?since='+db.version+'&epoch='+db.epoch);
       online=true;$('#disconnected').hidden=true;
       applyUpdate(state);
     }catch(err){
@@ -224,6 +238,7 @@ function renderList(){
   hydrate($list);
 }
 function bubble(m){
+  if(m.kind==='sealed')return `<button class="sealed" data-do="openSealed" data-id="${e(m.id)}">${icon('lock',19)} ${m.file?'加密附件':'加密消息'} · 解锁查看</button>`;
   if(m.poll)return pollCard(m);
   if(m.kind==='points')return pointCard(m);
   if(m.kind==='image')return `<img class="picture" ${src(m.file)} alt="图片" data-do="photo" data-id="${e(m.file)}">`;
@@ -234,6 +249,7 @@ function bubble(m){
 }
 function transcript(c){
   const allMsg=messages(c);let at=0;
+  const indices=new Map(c.messages.map((m,i)=>[m.id,i+1]));
   const byID=new Map(allMsg.map(m=>[m.id,m]));
   return allMsg.map(m=>{
     const me=m.from===db.me,r=byID.get(m.reply);
@@ -242,7 +258,7 @@ function transcript(c){
     if(m.revoked)return stamp+`<div id="m-${e(m.id)}" class="stamp">${me?'你':'“'+e(display(m.from))+'”'}撤回了一条消息</div>`;
     return stamp+`<div class="message ${me?'sent':''}" id="m-${e(m.id)}" data-mid="${e(m.id)}">
       ${avatar(m.from,36,true)}<div class="packet">${!me&&isGroup(c)?'<span class="sender">'+e(display(m.from))+'</span>':''}
-      ${mentioned(m)?'<span class="mentionMark">提到了我</span>':''}${bubble(m)}${reactions(m)}${r?`<button class="citation" data-do="jump" data-chat="${e(c.id)}" data-id="${e(r.id)}">${e(display(r.from))}：${e(preview(r))}</button>`:''}
+      ${mentioned(m)?'<span class="mentionMark">提到了我</span>':''}${bubble(m)}${reactions(m)}${me?receiptLabel(c,m,indices.get(m.id)):''}${r?`<button class="citation" data-do="jump" data-chat="${e(c.id)}" data-id="${e(r.id)}">${e(display(r.from))}：${e(preview(r))}</button>`:''}
       </div>${btn('msg','more','消息操作',m.id,16,'msgmore')}</div>`;
   }).join('');
 }
@@ -255,13 +271,13 @@ function renderChat(force){
   if(!c){$('#heading').innerHTML='';$('#headtools').innerHTML='';$('#editor').hidden=true;$body.innerHTML=empty('选择一个聊天');rendered='';return}
   const change=rendered!==c.id||force;
   const near=$body.scrollHeight-$body.scrollTop-$body.clientHeight<85;
-  const html=(c.notice?`<button class="noticeBar" data-do="notice">${icon('pin',15)}<b>群公告</b><span class="label">${e(c.notice)}</span></button>`:'')+(transcript(c)||(self(c)?`<div class="empty">${chatAvatar(c,62)}<p>发给自己的消息和文件可在其他设备上查看</p></div>`:empty('发一条消息，开始聊天吧')));
+  const html=(c.meeting?`<button class="noticeBar" data-do="meeting">${icon('callVideo')} ${c.meeting} 人正在开会 · 加入会议</button>`:'')+(c.notice?`<button class="noticeBar" data-do="notice">${icon('pin',15)}<b>群公告</b><span class="label">${e(c.notice)}</span></button>`:'')+(transcript(c)||(self(c)?`<div class="empty">${chatAvatar(c,62)}<p>发给自己的消息和文件可在其他设备上查看</p></div>`:empty('发一条消息，开始聊天吧')));
   const signature=[c.id,c.messages.length,c.messages.at(-1)?.id];
   const prev=renderChat.previous;
   renderChat.previous=signature;
   $('#editor').hidden=false;
   $('#heading').innerHTML=`<span class="label">${e(chatName(c))}${isGroup(c)?' ('+c.members.length+')':''}</span>${!self(c)&&!isGroup(c)&&user(others(c)[0]).online?'<i class="online" title="在线"></i>':''}${p.mute[c.id]?icon('mute',17):''}`;
-  $('#headtools').innerHTML=btn('details','more','聊天信息','',24);
+  $('#headtools').innerHTML=(isGroup(c)?btn('meeting','callVideo','群会议','',22):'')+btn('secureCompose','lock','加密发送','',21)+btn('details','more','聊天信息','',24);
   const calls=!self(c)&&!isGroup(c)&&window.supportsCalls?.()&&user(others(c)[0]).callable;
   $('#toolbar').innerHTML=btn('emoji','smile','表情','',22)+btn('files','folder','发送文件','',22)+btn('images','image','发送图片或视频','',22)+(platform||navigator.mediaDevices?.getDisplayMedia?btn('capture','cut','截图','',21):'')+(!self(c)?btn('redPacket','redPacket','发红包','',22)+(isGroup(c)?'':btn('payment','payment','转账与收款','',22)):'')+(isGroup(c)?btn('mention','mention','提及群成员','',21)+btn('createPoll','poll','发起群投票','',21):'')+btn('history','history','查找聊天记录','',21)+'<div class="space"></div>'+(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?btn('record','mic','语音消息','',21):'')+(calls?btn('audioCall','callAudio','语音通话','',21)+btn('videoCall','callVideo','视频通话','',22):'');
   $('#keyTip').textContent=p.sendKey==='cmd'?'⌘ + Enter 发送':'';
@@ -342,7 +358,7 @@ async function sendText(){
   if(!c||sending||!value.trim())return;
   sending=true;$('#send').disabled=true;
   try{
-    await sendMessage(c.id,{kind:'text',text:value.trim(),reply});
+    await enqueue(c.id,{kind:'text',text:value.trim(),reply});
     if(p.draft[c.id]===value)delete p.draft[c.id];
     if(selected===c.id){
       if($compose.value===value)$compose.value='';

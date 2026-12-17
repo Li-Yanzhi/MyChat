@@ -52,7 +52,7 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ws = " ws://" + e.host
 		}
 	}
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:"+ws+"; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:"+ws+"; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -109,6 +109,8 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case action == "state" && r.Method == "GET":
 		e.poll(w, r, uid, digest)
+	case action == "meeting" && r.Method == "GET":
+		e.meeting(w, r, uid, digest)
 	case action == "relay" && r.Method == "GET":
 		e.mediaRelay(w, r, uid, digest)
 	case fileRead:
@@ -116,7 +118,7 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != "POST":
 		fail(w, 405, "不支持此请求方法")
 	case action == "upload":
-		e.uploadFile(w, r, uid)
+		e.uploadFile(w, r, uid, digest)
 	default:
 		e.postAction(w, r, uid, action, digest)
 	}
@@ -164,7 +166,10 @@ func (e *endpoint) poll(w http.ResponseWriter, r *http.Request, uid, session str
 		respond(w, 200, reply{"version": since})
 		return
 	}
-	b, err := e.state(uid)
+	if r.URL.Query().Get("epoch") != e.epoch || since > e.version {
+		since = 0
+	}
+	b, err := e.state(uid, since)
 	e.mu.Unlock()
 	if err != nil {
 		fail(w, 500, "读取聊天数据失败")
@@ -213,6 +218,38 @@ func (e *endpoint) postAction(w http.ResponseWriter, r *http.Request, uid, actio
 		status, err = 403, errors.New("当前账号无法访问，请重新登录")
 	case !e.db.cloudAllows(uid, action, in):
 		status, err = 403, errors.New("仅限好友或会话成员使用")
+	case action == "pushConfig" || action == "subscribe" || action == "unsubscribe":
+		out, err = e.pushConfig(action, session, in)
+		if err != nil {
+			status = 400
+		}
+	case action == "security":
+		keys := map[string]string{}
+		for id, rec := range e.db.Security {
+			if rec.Public != "" && e.db.visible(uid, id) {
+				keys[id] = rec.Public
+			}
+		}
+		if c := e.db.chat(uid, in.Chat); c != nil {
+			if m := c.findMessage(in.ID); m != nil && m.Kind == "sealed" {
+				keys[m.From] = e.db.security(m.From).Public
+			}
+		}
+		me := e.db.security(uid)
+		out = reply{"keys": keys, "otp": me.OTP != "", "codes": len(me.Codes)}
+	case (action == "registerKey" || action == "setOTP" || action == "securitySetup" || action == "disableOTP" || action == "recoveryCodes") && !e.guard.limit("security:"+uid, 12, 10*time.Minute):
+		status, err = 429, errors.New("请稍后重试")
+	case action == "ack":
+		var changed bool
+		changed, err = e.db.ack(uid, in)
+		if err != nil {
+			status = 400
+		} else if changed {
+			if err = e.save(); err != nil {
+				status = 500
+			}
+		}
+		out = reply{}
 	case action == "devices":
 		out = e.db.deviceList(uid, session)
 	case action == "signoutDevice":
@@ -229,17 +266,41 @@ func (e *endpoint) postAction(w http.ResponseWriter, r *http.Request, uid, actio
 			status = 400
 		}
 	case action == "prefs":
+		tag := r.Header.Get("X-MyChat-Prefs")
+		if tag != "" {
+			if r.Header.Get("X-MyChat-Actor") != uid {
+				status, err = 403, errors.New("账号已改变")
+				break
+			}
+			current, readErr := e.prefs(uid)
+			if readErr != nil {
+				status, err = 500, readErr
+				break
+			}
+			if tag != tokenDigest(string(current)) {
+				status, err = 409, errors.New("设置已在其他设备更新")
+				break
+			}
+		}
 		if replaceFile(e.prefsPath(uid), body) != nil {
 			err = errors.New("保存个人设置失败")
 			status = 500
+		} else if tag != "" {
+			e.bump()
 		}
-		out = reply{}
+		out = reply{"prefsTag": tokenDigest(string(body)), "version": e.version}
 	default:
+		previousCount := -1
+		if c := e.db.chat(uid, in.Chat); c != nil {
+			previousCount = len(c.Messages)
+		}
 		out, err = e.mutate(uid, action, in)
 		if err != nil {
 			status = 400
 		} else if err = e.save(); err != nil {
 			status = 500
+		} else if c := e.db.chat(uid, in.Chat); c != nil && previousCount >= 0 && len(c.Messages) > previousCount {
+			e.notifyMembers(uid, in.Chat)
 		}
 	}
 	e.mu.Unlock()

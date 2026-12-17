@@ -164,18 +164,22 @@ func TestPointsRollbackAndRetry(t *testing.T) {
 	state := receivable.state(t)
 	chat := state.Chats[1].ID
 	packet := reply{"actor": ownerID, "id": randomKey(), "kind": "red", "chat": chat, "amount": 1000, "count": 1}
-	setDir := func(path string) { a.mu.Lock(); a.dir = path; a.mu.Unlock() }
-	setDir(dir + "/unavailable")
+	setMode := func(mode string) {
+		if _, err := a.disk.Exec("PRAGMA query_only=" + mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setMode("ON")
 	payer.post(t, "points", packet, 500)
-	setDir(dir)
+	setMode("OFF")
 	if w := readWallet(t, payer); w.Balance != 1000 || len(w.Orders) != 0 {
 		t.Fatal("creation persisted after write failure")
 	}
 	id := payer.post(t, "points", packet, 200)["id"].(string)
 	claim := reply{"actor": state.Me, "id": id, "chat": chat, "kind": "collect"}
-	setDir(dir + "/unavailable")
+	setMode("ON")
 	receivable.post(t, "settle", claim, 500)
-	setDir(dir)
+	setMode("OFF")
 	if w := readWallet(t, receivable); w.Balance != 1000 || w.Orders[id].Taken != 0 {
 		t.Fatal("credit persisted after write failure")
 	}

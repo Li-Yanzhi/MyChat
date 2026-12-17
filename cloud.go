@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 )
 
-const serverVersion = "1.4.0"
+const serverVersion = "1.5.0"
 const desktopVersion = "1.4.0"
 
 type loginRecord struct{ UID, Salt, Hash string }
@@ -123,6 +123,9 @@ func serveCloud(dir string) error {
 	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("数据目录被占用 %w", err)
 	}
+	if err := stageMigration(dir); err != nil {
+		return err
+	}
 	a, err := openApp(dir)
 	if err != nil {
 		return err
@@ -190,7 +193,7 @@ func (e *endpoint) cloudRoute(w http.ResponseWriter, r *http.Request) bool {
 		http.ServeFile(w, r, filepath.Join(e.cloud.dir, file))
 		return false
 	}
-	if path == "/api/register" || path == "/api/login" || path == "/api/logout" {
+	if path == "/api/register" || path == "/api/login" || path == "/api/reset" || path == "/api/logout" {
 		if r.Method != "POST" {
 			fail(w, 405, "仅支持 POST")
 			return false
@@ -238,6 +241,7 @@ func (e *endpoint) auth(w http.ResponseWriter, r *http.Request, action string) {
 		if c, err := r.Cookie(cookie.Name); err == nil {
 			e.mu.Lock()
 			k := tokenDigest(c.Value)
+			delete(e.db.Push, k)
 			delete(e.db.Devices, k)
 			delete(e.db.Sessions, k)
 			delete(e.db.Cloud.Expires, k)
@@ -253,7 +257,7 @@ func (e *endpoint) auth(w http.ResponseWriter, r *http.Request, action string) {
 		respond(w, 200, reply{})
 		return
 	}
-	var in struct{ Handle, Password, Name string }
+	var in struct{ Handle, Password, Name, Code, Recovery string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&in) != nil {
 		fail(w, 400, "请检查输入")
 		return
@@ -300,7 +304,24 @@ func (e *endpoint) auth(w http.ResponseWriter, r *http.Request, action string) {
 	defer e.mu.Unlock()
 	db := &e.db
 	ac := db.Cloud
-	if action == "register" {
+	if action == "reset" {
+		rec := db.security(record.UID)
+		if !exists || !rec.consumeRecovery(in.Recovery) {
+			fail(w, 401, "账号或恢复码无效")
+			return
+		}
+		record.Hash = hash
+		ac.Logins[handle] = record
+		rec.OTP = ""
+		rec.Last = 0
+		rec.Codes = nil
+		rec.Pending = ""
+		for session, id := range db.Sessions {
+			if id == record.UID {
+				db.expireDevice(session)
+			}
+		}
+	} else if action == "register" {
 		if exists {
 			fail(w, 409, "该账号已被注册")
 			return
@@ -320,10 +341,18 @@ func (e *endpoint) auth(w http.ResponseWriter, r *http.Request, action string) {
 		fail(w, 401, "账号或密码错误")
 		return
 	}
+	if action == "login" {
+		rec := db.security(record.UID)
+		if rec.OTP != "" && !rec.verify(in.Code) && !rec.consumeRecovery(in.Code) {
+			fail(w, 401, "请输入有效的动态验证码或恢复码")
+			return
+		}
+	}
 	now := time.Now().Unix()
 	for key, t := range ac.Expires {
 		if t <= now {
 			delete(ac.Expires, key)
+			delete(db.Push, key)
 			delete(db.Devices, key)
 			delete(db.Sessions, key)
 		}

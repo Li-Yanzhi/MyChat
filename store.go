@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,12 +36,15 @@ type profile struct {
 }
 
 type chat struct {
-	Leader   string    `json:"leader,omitempty"`
-	Notice   string    `json:"notice,omitempty"`
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Members  []string  `json:"members"`
-	Messages []message `json:"messages"`
+	Meeting    int                `json:"meeting,omitempty"`
+	Receipts   map[string]receipt `json:"receipts,omitempty"`
+	DeltaCount *int               `json:"deltaCount,omitempty"`
+	Leader     string             `json:"leader,omitempty"`
+	Notice     string             `json:"notice,omitempty"`
+	ID         string             `json:"id"`
+	Name       string             `json:"name"`
+	Members    []string           `json:"members"`
+	Messages   []message          `json:"messages"`
 }
 
 type message struct {
@@ -91,24 +93,32 @@ type upload struct {
 }
 
 type database struct {
-	Devices    map[string]deviceInfo  `json:"devices,omitempty"`
-	Greetings  map[string]string      `json:"greetings,omitempty"`
-	GroupLinks map[string]groupInvite `json:"groupLinks,omitempty"`
-	Orders     map[string]*pointOrder `json:"pointOrders,omitempty"`
-	Cloud      *accounts              `json:"cloud,omitempty"`
-	Format     int                    `json:"format"`
-	Users      []profile              `json:"users"`
-	Sessions   map[string]string      `json:"sessions"` // SHA-256(token) -> account ID
-	Chats      []chat                 `json:"chats"`
-	Posts      []post                 `json:"posts"`
-	Files      map[string]upload      `json:"files"`
+	Security    map[string]*securityRecord `json:"security,omitempty"`
+	Push        map[string]pushDevice      `json:"push,omitempty"`
+	Vapid       *pushKeys                  `json:"vapid,omitempty"`
+	ReadPrivate map[string]bool            `json:"readPrivate,omitempty"`
+	Devices     map[string]deviceInfo      `json:"devices,omitempty"`
+	Greetings   map[string]string          `json:"greetings,omitempty"`
+	GroupLinks  map[string]groupInvite     `json:"groupLinks,omitempty"`
+	Orders      map[string]*pointOrder     `json:"pointOrders,omitempty"`
+	Cloud       *accounts                  `json:"cloud,omitempty"`
+	Format      int                        `json:"format"`
+	Users       []profile                  `json:"users"`
+	Sessions    map[string]string          `json:"sessions"` // SHA-256(token) -> account ID
+	Chats       []chat                     `json:"chats"`
+	Posts       []post                     `json:"posts"`
+	Files       map[string]upload          `json:"files"`
 }
 
 // All mutable state is protected by mu. File transfers and long polls wait outside this lock.
 type app struct {
-	mu  sync.Mutex
-	dir string
+	chunks sync.Mutex
+	rooms  map[string]map[byte]*participant
+	mu     sync.Mutex
+	dir    string
 
+	disk       *storage
+	epoch      string
 	db         database
 	saved      []byte
 	lastSeen   map[string]time.Time
@@ -139,31 +149,12 @@ func openApp(dir string) (*app, error) {
 		return nil, err
 	}
 	a := &app{
-		dir: dir, lastSeen: make(map[string]time.Time), version: time.Now().UnixMilli(),
+		epoch: randomKey(), dir: dir, lastSeen: make(map[string]time.Time), version: time.Now().UnixMilli(),
 		changed: make(chan struct{}), stopped: make(chan struct{}),
 	}
-	var err error
-	a.saved, err = os.ReadFile(filepath.Join(dir, "chat.json"))
-	if os.IsNotExist(err) {
-		a.db = database{
-			Format: 1, Users: []profile{{ID: ownerID, Name: "我", Avatar: "a1"}},
-			Sessions: map[string]string{}, Chats: []chat{newChat([]string{ownerID}, "")},
-			Posts: []post{}, Files: map[string]upload{},
-		}
-		if err = a.save(); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
+	if err := a.loadStorage(); err != nil {
 		return nil, err
-	} else {
-		if err = json.Unmarshal(a.saved, &a.db); err != nil {
-			return nil, fmt.Errorf("读取聊天数据失败: %w", err)
-		}
-		if a.db.Format != 1 || a.db.Sessions == nil || a.db.Files == nil || a.db.user(ownerID) == nil {
-			return nil, errors.New("无法识别聊天数据格式")
-		}
 	}
-	a.db.upgradeGroups()
 	go a.updatePresence()
 	return a, nil
 }
@@ -196,7 +187,7 @@ func (a *app) save() error {
 		err = errors.New("云端存储已满")
 	}
 	if err == nil {
-		err = replaceFile(filepath.Join(a.dir, "chat.json"), b)
+		err = a.disk.commit(a.db, a.version+1)
 	}
 	if err != nil {
 		if a.saved != nil {
@@ -256,6 +247,11 @@ func (a *app) close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	close(a.stopped)
+	a.disk.Close()
+	if a.disk.mirror != "" {
+		os.Remove(a.disk.localPath)
+		os.Remove(filepath.Dir(a.disk.localPath))
+	}
 
 }
 
@@ -327,29 +323,39 @@ func (a *app) prefsPath(uid string) string {
 	return filepath.Join(a.dir, "prefs-"+uid+".json")
 }
 
-func (a *app) state(uid string) ([]byte, error) {
+func (a *app) prefs(uid string) ([]byte, error) {
 	prefs, err := os.ReadFile(a.prefsPath(uid))
 	if os.IsNotExist(err) {
 		prefs = []byte("{}")
 	} else if err != nil || !validPrefs(prefs) {
 		return nil, errors.New("读取个人设置失败")
 	}
+	return prefs, nil
+}
+func (a *app) state(uid string, since int64) ([]byte, error) {
+	prefs, err := a.prefs(uid)
+	if err != nil {
+		return nil, err
+	}
 	wallet := a.db.wallet(uid, time.Now().UnixMilli())
 	if wallet.next > 0 && (a.nextExpiry == 0 || wallet.next < a.nextExpiry) {
 		a.nextExpiry = wallet.next
 	}
 	s := struct {
-		Wallet  pointWallet `json:"wallet"`
-		Version int64       `json:"version"`
-		Me      string      `json:"me"`
-		Users   []profile   `json:"users"`
-		Chats   []chat      `json:"chats"`
-		Posts   []post      `json:"posts"`
+		Epoch       string      `json:"epoch"`
+		ReadPrivate bool        `json:"readPrivate"`
+		Wallet      pointWallet `json:"wallet"`
+		Version     int64       `json:"version"`
+		Me          string      `json:"me"`
+		Users       []profile   `json:"users"`
+		Chats       []chat      `json:"chats"`
+		Posts       []post      `json:"posts"`
 
+		PrefsTag string          `json:"prefsTag"`
 		Prefs    json.RawMessage `json:"prefs"`
 		Signals  []callEvent     `json:"signals"`
 		Requests []profile       `json:"requests,omitempty"`
-	}{wallet, a.version, uid, append([]profile{}, a.db.Users...), []chat{}, a.db.Posts, prefs, a.signalsFor(uid), nil}
+	}{a.epoch, a.db.ReadPrivate[uid], wallet, a.version, uid, append([]profile{}, a.db.Users...), []chat{}, a.db.Posts, tokenDigest(string(prefs)), prefs, a.signalsFor(uid), nil}
 	for i := range s.Users {
 		if uid != ownerID {
 			s.Users[i].Blocked = false
@@ -359,6 +365,19 @@ func (a *app) state(uid string) ([]byte, error) {
 	}
 	for _, c := range a.db.Chats {
 		if contains(c.Members, uid) {
+			c.Meeting = len(a.rooms[c.ID])
+			c.Receipts = publicReceipts(c, uid, a.db.ReadPrivate)
+			if since > 0 {
+				count := len(c.Messages)
+				c.DeltaCount = &count
+				updates := []message{}
+				for _, m := range c.Messages {
+					if a.disk.modified[m.ID] > since {
+						updates = append(updates, m)
+					}
+				}
+				c.Messages = updates
+			}
 			s.Chats = append(s.Chats, c)
 		}
 	}

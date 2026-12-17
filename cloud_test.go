@@ -110,7 +110,7 @@ func TestCloudAccounts(t *testing.T) {
 	a.db.Cloud.Expires[tokenDigest(c2.Value)] = time.Now().Unix() - 1
 	a.mu.Unlock()
 	run(c2, "state", nil, 401)
-	data, err := os.ReadFile(filepath.Join(dir, "chat.json"))
+	data, err := os.ReadFile(filepath.Join(dir, databaseName))
 	if err != nil || bytes.Contains(data, []byte("local-password-test")) || bytes.Contains(data, []byte(c3.Value)) {
 		t.Fatal("credential storage")
 	}
