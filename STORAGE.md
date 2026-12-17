@@ -18,8 +18,8 @@
 
 ```sh
 scripts/build-server.sh
-build/mychat -data ./trial-data -migrate-check
-build/mychat -data ./trial-data -export-legacy ./legacy-export
+build/publish/mychat -data ./trial-data -migrate-check
+build/publish/mychat -data ./trial-data -export-legacy ./legacy-export
 ```
 
 3. 检查输出的会话、消息和附件数量，用旧版程序在隔离环境打开导出目录并抽查内容。检查模式会在副本中创建数据库，校验 SQLite 完整性、已登记文件的存在性及长度。它不比对文件内容哈希。

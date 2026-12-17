@@ -54,13 +54,13 @@ function wallet(){
     <div class="ledgerRow"><i class="pointMark">${icon('wallet',19)}</i><span class="label">初始积分<small>每个账号一次</small></span><b class="credit">+${points(w.welcome)}</b></div>`,null,null,'walletPanel');
 }
 function choosePointChat(kind){
-  const list=everyChat().filter(c=>!self(c)&&(kind==='red'||!isGroup(c)));
+  const list=everyChat().filter(c=>!isSelfChat(c)&&(kind==='red'||!isGroup(c)));
   if(!list.length)return addFriend();
   modal('选择'+(kind==='red'?'聊天':'好友'),`<div class="field">${icon('search',16)}<input class="filter" placeholder="搜索"></div>
     <div class="choices scroll">${list.map(c=>`<button class="checkRow" data-filter="${e(chatName(c))}" data-do="startPoints" data-id="${e(c.id)}" data-kind="${kind}">${chatAvatar(c,34)}<span class="label">${e(chatName(c))}</span></button>`).join('')}</div>`);
 }
 function pointForm(kind,c=current()){
-  if(!c||self(c)||c.members.length<2)return toast('请先添加群成员');
+  if(!c||isSelfChat(c)||c.members.length<2)return toast('请先添加群成员');
   const gift=packet({kind}),group=gift&&isGroup(c);
   const max=c.members.length-1;
   const label=gift?'发红包':pointTitles[kind];

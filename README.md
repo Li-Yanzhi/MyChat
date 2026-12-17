@@ -1,6 +1,6 @@
 # MyChat
 
-可自行部署的聊天应用，包含 Go 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
+可自行部署的聊天应用，包含 ASP.NET Core 10 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
 
 1.6.0 桌面客户端会在后台下载并验证新版，完成后提示「重启并更新」。也可稍后提醒或从设置中检查更新。旧版需先手动升级一次。
 
@@ -32,23 +32,25 @@
 
 ## 本机试用
 
-需要 Linux 或 macOS、Go 1.24+、Bash 和 gzip。下载源码，在项目根目录运行
+安装 .NET 10 SDK 和 Node.js 22.13+（含 npm）。在 Windows PowerShell、Linux 或 macOS 的项目根目录运行：
 
 ```sh
-scripts/build-server.sh
-./build/mychat -data ./data
+npm ci
+dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
 ```
 
-打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。构建脚本会编译二维码组件并把网页资源嵌入服务端，只需分发 `build/mychat`。
+打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。网页和二维码组件在编译时嵌入服务端，扫码仍在浏览器本地进行。修改网页后需重新构建。已有实例请先停服备份，用 [迁移检查](STORAGE.md) 验证原数据目录的副本，不需要转换已有 SQLite 表。
+
+运行 `scripts/test.sh`（Bash）验证服务端。`scripts/test.sh --ui` 还会运行 Playwright 测试，需安装 Chromium（`npx playwright install chromium`）或设置 `BROWSER_BIN`。
 
 ## 部署到自己的 Linux 服务器
 
 1. 将自己的域名解析到服务器，开放 TCP 80 和 443，安装 [Caddy](https://caddyserver.com/docs/install)。将下面两处 `chat.example.com` 换成你的域名。
-2. 在服务器上按上面的命令构建。也可以在 Mac 上运行 `GOOS=linux GOARCH=amd64 scripts/build-server.sh` 交叉编译后上传二进制。ARM 服务器请改用 `arm64`。
+2. 在 Linux 上运行 `scripts/build-server.sh` 生成自包含的单文件服务端 `build/publish/mychat`。也可以在 Mac 上运行 `RID=linux-x64 scripts/build-server.sh` 交叉编译后上传二进制。ARM64 服务器请改用 `linux-arm64`。部署端不需要安装 .NET 或 Node.js。
 3. 以普通用户运行以下命令，保持服务运行。长期使用可参考 [systemd 示例](deploy/mychat.service)，将二进制安装到 `/usr/local/bin/mychat` 并修改示例中的域名。
 
 ```sh
-MYCHAT_HOST=chat.example.com ./build/mychat -data "$HOME/mychat-data"
+MYCHAT_HOST=chat.example.com ./build/publish/mychat -data "$HOME/mychat-data"
 ```
 
 4. 在 `/etc/caddy/Caddyfile` 添加站点并执行 `sudo systemctl reload caddy`。Caddy 负责 HTTPS 和 WebSocket 转发。
@@ -64,7 +66,7 @@ chat.example.com {
 要使用 systemd，先停止手动运行的进程，编辑 `deploy/mychat.service` 中的域名，再执行以下命令。全新实例的数据存放在 `/var/lib/mychat`。
 
 ```sh
-sudo install -m 755 build/mychat /usr/local/bin/mychat
+sudo install -m 755 build/publish/mychat /usr/local/bin/mychat
 sudo install -m 644 deploy/mychat.service /etc/systemd/system/mychat.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now mychat

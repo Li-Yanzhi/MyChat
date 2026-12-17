@@ -66,17 +66,17 @@ Object.assign(actionMap,{
 
 let codec;
 async function loadQR(){
-  if(window.mychatMatrix)return;
-  if(!codec)codec=(async()=>{
-    if(!window.Go)await new Promise((resolve,reject)=>{
-      const s=document.createElement('script');s.src='/qr/runtime.js';s.onload=resolve;s.onerror=reject;document.head.append(s);
-    });
-    const go=new Go();
-    const response=await fetch('/qr/codec.wasm');
-    const {instance}=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);
-    go.run(instance);
-  })();
+  if(!codec)codec=Promise.all(['qrcode','jsQR'].map(name=>new Promise((resolve,reject)=>{
+    const s=document.createElement('script');s.src='/qr/'+name+'.js';s.onload=resolve;s.onerror=reject;document.head.append(s);
+  })));
   try{await codec}catch{codec=null;throw new Error('二维码组件加载失败，请重试')}
+}
+function mychatMatrix(text){
+  const code=qrcode(0,'M');
+  code.addData(text);code.make();
+  const n=code.getModuleCount(),size=n+8,data=new Uint8Array(size*size);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))data[(y+4)*size+x+4]=1;
+  return data;
 }
 async function showQR(group,reset=false){
   const c=group?current():null;
@@ -125,7 +125,7 @@ function decodeFrame(obj){
   const scale=Math.min(1,1200/Math.max(w,h)),canvas=document.createElement('canvas');
   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
   const ctx=canvas.getContext('2d');ctx.drawImage(obj,0,0,canvas.width,canvas.height);
-  return mychatReadQR(canvas.width,canvas.height,ctx.getImageData(0,0,canvas.width,canvas.height).data);
+  return jsQR(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height)?.data||'';
 }
 Object.assign(actionMap,{
   myQR:()=>showQR(false),groupQR:()=>showQR(true),

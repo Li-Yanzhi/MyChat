@@ -8,6 +8,7 @@ StateDirectory=mychat
 StateDirectoryMode=0700
 UMask=0077
 Environment=MYCHAT_HOST=chat.example.com
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/mychat/.net
 ExecStart=/usr/local/bin/mychat -data /var/lib/mychat
 Restart=on-failure
 RestartSec=5

@@ -10,7 +10,7 @@ const url=testURL||'http://127.0.0.1:'+port+'/';
 const login='test'+crypto.randomBytes(6).toString('hex');
 const password=crypto.randomBytes(24).toString('hex');
 const errors=[];
-let server,browser,tmp;
+let server,browser,tmp,downloads='dist';
 async function page(width=1150){
  const p=await browser.newPage({viewport:{width,height:806}});
  p.setDefaultTimeout(testURL?60000:12000);
@@ -36,7 +36,8 @@ async function enter(p,username,register=true){
 async function main(){
  if(!testURL){
    tmp=fs.mkdtempSync('build/cloud-test-');
-   server=spawn('./build/cloud-local',['-cloud','-data',tmp],{env:{...process.env,PORT:port,MYCHAT_DOWNLOADS:'dist'},stdio:['ignore','pipe','inherit']});
+   downloads=require('./downloads.cjs')(tmp);
+   server=spawn('./build/cloud-local',['-cloud','-data',tmp],{env:{...process.env,PORT:port,MYCHAT_DOWNLOADS:downloads},stdio:['ignore','pipe','inherit']});
    await once(server.stdout,'data')
  }
  browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,headless:true});
@@ -47,7 +48,7 @@ async function main(){
  for(const link of (process.env.SKIP_FILES?[]:links)){
    const res=await a.request.get(link,{timeout:60000});assert.equal(res.status(),200);
    const data=await res.body();const file=link.split('/').pop();
-   assert.equal(crypto.createHash('sha256').update(data).digest('hex'),crypto.createHash('sha256').update(fs.readFileSync('dist/'+file)).digest('hex'),file);
+   assert.equal(crypto.createHash('sha256').update(data).digest('hex'),crypto.createHash('sha256').update(fs.readFileSync(downloads+'/'+file)).digest('hex'),file);
  }
  console.log(process.env.SKIP_FILES?'PASS landing page':'PASS download checksums and landing page');
  if(process.env.NO_REGISTER)return;

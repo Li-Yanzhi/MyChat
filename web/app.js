@@ -48,7 +48,7 @@ function setup(state){
   delete p.demo;delete p.samples;
   prefsBase=structuredClone(p);prefsTag=state.prefsTag;
   applyTheme();
-  const first=chats().find(c=>!self(c))||chats()[0];
+  const first=chats().find(c=>!isSelfChat(c))||chats()[0];
   selected=chatBy(p.last)?.id||first?.id;
   $('#start').hidden=true;$('#app').hidden=false;
   mergeRead();markSeen();
@@ -68,18 +68,18 @@ const user=id=>people().find(u=>u.id===id)||{id,name:'联系人',avatar:'a1'};
 const display=id=>p.aliases[id]||user(id).name;
 const everyChat=()=>db.chats;
 const chatBy=id=>everyChat().find(c=>c.id===id);
-const current=()=>chatBy(selected);
-const self=c=>!c.leader&&c.members.length===1;
+const current=()=>db&&chatBy(selected);
+const isSelfChat=c=>!c.leader&&c.members.length===1;
 const isGroup=c=>!!c.leader||c.members.length>2||!!c.name;
 const others=c=>c.members.filter(id=>id!==db.me);
-const chatName=c=>self(c)?'文件传输助手':c.name||others(c).map(display).join('、')||'群聊';
+const chatName=c=>isSelfChat(c)?'文件传输助手':c.name||others(c).map(display).join('、')||'群聊';
 const messages=c=>c.messages.filter(m=>m.at>(p.clear[c.id]||0)&&!p.del[m.id]);
 const last=c=>messages(c).at(-1);
 const preview=m=>!m?'':m.revoked?'撤回了一条消息':m.kind==='sealed'?'[加密消息]':m.poll?'[投票] '+m.text:m.kind==='points'?pointPreview(m):m.kind==='text'?m.text:({image:'[图片]',file:'[文件] '+m.name,video:'[视频]',voice:'[语音]'})[m.kind]||'[文件]';
 const mentioned=m=>m.mentions?.includes(db.me);
 const unread=c=>messages(c).filter(m=>m.from!==db.me&&m.at>(p.seen[c.id]||0)&&!m.revoked).length;
 const active=()=>view==='chats'&&(!small()||document.body.classList.contains('detail'));
-const relevant=c=>last(c)?.at||(!self(c)?p.first+1000:self(c)?p.first-42*60*1000:0);
+const relevant=c=>last(c)?.at||(!isSelfChat(c)?p.first+1000:isSelfChat(c)?p.first-42*60*1000:0);
 function chats(){
   return everyChat().filter(c=>!p.hide[c.id]||(last(c)?.at||0)>p.hide[c.id]).sort((a,b)=>
     (Number(!!p.pin[b.id])-Number(!!p.pin[a.id]))||relevant(b)-relevant(a));
@@ -178,7 +178,7 @@ function avatar(id,size=38,clickable=false){
   return `<img class="avatar" draggable="false" ${src(u.avatar)} width="${size}" height="${size}" alt="${e(display(id))}" ${clickable?'data-do="person" data-id="'+e(id)+'"':''}>`;
 }
 function chatAvatar(c,size=42){
-  if(self(c))return `<span class="avatar assistant" style="width:${size}px;height:${size}px">${icon('transfer',size*.68)}</span>`;
+  if(isSelfChat(c))return `<span class="avatar assistant" style="width:${size}px;height:${size}px">${icon('transfer',size*.68)}</span>`;
   if(!isGroup(c))return avatar(others(c)[0],size);
   const members=c.members.slice(0,9),n=members.length>4?3:2;
   return `<span class="avatar group" style="width:${size}px;height:${size}px">${members.map(id=>avatar(id,(size-4-(n-1)*1.5)/n)).join('')}</span>`;
@@ -197,7 +197,7 @@ const badge=(count,muted=false)=>`<b class="badge ${muted?'quiet':''}">${muted?'
 function chatRow(c){
   const m=last(c),n=unread(c),draft=p.draft[c.id]&&c.id!==selected;
   const author=m&&m.from!==db.me&&isGroup(c)?display(m.from)+'：':'';
-  const hint=self(c)?'在这里保存消息和文件':'开始聊天';
+  const hint=isSelfChat(c)?'在这里保存消息和文件':'开始聊天';
   return `<button data-do="chat" data-id="${e(c.id)}" class="row ${p.pin[c.id]?'pinned':''} ${view==='chats'&&selected===c.id?'sel':''}">
     <span class="face">${chatAvatar(c)}${n?badge(n,p.mute[c.id]):''}</span>
     <span class="excerpt"><span class="rowtop"><span class="label">${e(chatName(c))}</span><time>${time(m?.at,true)}</time></span>
@@ -271,15 +271,15 @@ function renderChat(force){
   if(!c){$('#heading').innerHTML='';$('#headtools').innerHTML='';$('#editor').hidden=true;$body.innerHTML=empty('选择一个聊天');rendered='';return}
   const change=rendered!==c.id||force;
   const near=$body.scrollHeight-$body.scrollTop-$body.clientHeight<85;
-  const html=(c.meeting?`<button class="noticeBar" data-do="meeting">${icon('callVideo')} ${c.meeting} 人正在开会 · 加入会议</button>`:'')+(c.notice?`<button class="noticeBar" data-do="notice">${icon('pin',15)}<b>群公告</b><span class="label">${e(c.notice)}</span></button>`:'')+(transcript(c)||(self(c)?`<div class="empty">${chatAvatar(c,62)}<p>发给自己的消息和文件可在其他设备上查看</p></div>`:empty('发一条消息，开始聊天吧')));
+  const html=(c.meeting?`<button class="noticeBar" data-do="meeting">${icon('callVideo')} ${c.meeting} 人正在开会 · 加入会议</button>`:'')+(c.notice?`<button class="noticeBar" data-do="notice">${icon('pin',15)}<b>群公告</b><span class="label">${e(c.notice)}</span></button>`:'')+(transcript(c)||(isSelfChat(c)?`<div class="empty">${chatAvatar(c,62)}<p>发给自己的消息和文件可在其他设备上查看</p></div>`:empty('发一条消息，开始聊天吧')));
   const signature=[c.id,c.messages.length,c.messages.at(-1)?.id];
   const prev=renderChat.previous;
   renderChat.previous=signature;
   $('#editor').hidden=false;
-  $('#heading').innerHTML=`<span class="label">${e(chatName(c))}${isGroup(c)?' ('+c.members.length+')':''}</span>${!self(c)&&!isGroup(c)&&user(others(c)[0]).online?'<i class="online" title="在线"></i>':''}${p.mute[c.id]?icon('mute',17):''}`;
+  $('#heading').innerHTML=`<span class="label">${e(chatName(c))}${isGroup(c)?' ('+c.members.length+')':''}</span>${!isSelfChat(c)&&!isGroup(c)&&user(others(c)[0]).online?'<i class="online" title="在线"></i>':''}${p.mute[c.id]?icon('mute',17):''}`;
   $('#headtools').innerHTML=(isGroup(c)?btn('meeting','callVideo','群会议','',22):'')+btn('secureCompose','lock','加密发送','',21)+btn('details','more','聊天信息','',24);
-  const calls=!self(c)&&!isGroup(c)&&window.supportsCalls?.()&&user(others(c)[0]).callable;
-  $('#toolbar').innerHTML=btn('emoji','smile','表情','',22)+btn('files','folder','发送文件','',22)+btn('images','image','发送图片或视频','',22)+(platform||navigator.mediaDevices?.getDisplayMedia?btn('capture','cut','截图','',21):'')+(!self(c)?btn('redPacket','redPacket','发红包','',22)+(isGroup(c)?'':btn('payment','payment','转账与收款','',22)):'')+(isGroup(c)?btn('mention','mention','提及群成员','',21)+btn('createPoll','poll','发起群投票','',21):'')+btn('history','history','查找聊天记录','',21)+'<div class="space"></div>'+(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?btn('record','mic','语音消息','',21):'')+(calls?btn('audioCall','callAudio','语音通话','',21)+btn('videoCall','callVideo','视频通话','',22):'');
+  const calls=!isSelfChat(c)&&!isGroup(c)&&window.supportsCalls?.()&&user(others(c)[0]).callable;
+  $('#toolbar').innerHTML=btn('emoji','smile','表情','',22)+btn('files','folder','发送文件','',22)+btn('images','image','发送图片或视频','',22)+(platform||navigator.mediaDevices?.getDisplayMedia?btn('capture','cut','截图','',21):'')+(!isSelfChat(c)?btn('redPacket','redPacket','发红包','',22)+(isGroup(c)?'':btn('payment','payment','转账与收款','',22)):'')+(isGroup(c)?btn('mention','mention','提及群成员','',21)+btn('createPoll','poll','发起群投票','',21):'')+btn('history','history','查找聊天记录','',21)+'<div class="space"></div>'+(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?btn('record','mic','语音消息','',21):'')+(calls?btn('audioCall','callAudio','语音通话','',21)+btn('videoCall','callVideo','视频通话','',22):'');
   $('#keyTip').textContent=p.sendKey==='cmd'?'⌘ + Enter 发送':'';
   $('#send').disabled=!$compose.value.trim()||sending;
   if(change){
@@ -347,7 +347,7 @@ async function newChat(ids,name,existing){
 async function sendMessage(chatId,content){
   const c=chatBy(chatId);
   if(!c)throw new Error('找不到会话');
-  if(!isGroup(c)&&!self(c)&&user(others(c)[0]).blocked)throw new Error('请先在联系人资料中恢复访问权限');
+  if(!isGroup(c)&&!isSelfChat(c)&&user(others(c)[0]).blocked)throw new Error('请先在联系人资料中恢复访问权限');
   const {text,kind,file,reply}=content;
   await api('send',{chat:chatId,text,kind,file,reply});
   await refresh();

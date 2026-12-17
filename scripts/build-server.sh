@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-scripts/build-qr.sh
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -o build/mychat .
+npm ci --omit=dev --ignore-scripts --no-audit
+target=()
+if [[ -n "${RID:-}" ]]; then target=(-r "$RID"); fi
+dotnet publish server/MyChat.csproj -c Release "${target[@]}" --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:DebugType=None -o build/publish
