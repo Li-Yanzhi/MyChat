@@ -27,8 +27,11 @@ function maintain(dir,args,success=true,executable=binary){
   if(success instanceof RegExp)assert.match(r.stderr,success);
   return r.stdout;
 }
-async function serve(dir,run,{snapshot=false,executable=binary,host=''}={}){
-  const server=spawn(executable,['-data',dir],{env:{...env,MYCHAT_HOST:host,MYCHAT_SNAPSHOT:snapshot?'1':''},stdio:['ignore','pipe','inherit']});
+async function serve(dir,run,{snapshot=false,executable=binary,host='',downloads=''}={}){
+  const server=spawn(executable,['-data',dir],{
+    env:{...env,MYCHAT_HOST:host,MYCHAT_DOWNLOADS:downloads,MYCHAT_SNAPSHOT:snapshot?'1':''},
+    stdio:['ignore','pipe','inherit']
+  });
   const closed=once(server,'close');
   try{
     await new Promise((resolve,reject)=>{
@@ -65,6 +68,32 @@ function client(){
   }
   return {send,request,state:()=>request('state'),get cookie(){return cookie}};
 }
+
+test('desktop updates advertise the release and serve only the approved download names',async t=>{
+  const dir=directory(t),downloads=path.join(dir,'downloads');
+  fs.mkdirSync(downloads);
+  const packages=['MyChat-macOS-arm64.zip','MyChat-Setup-x64.exe'];
+  const contents=new Map(packages.flatMap(name=>[[name,randomBytes(1024)],[name+'.sig',randomBytes(384)]]));
+  for(const [name,bytes] of contents)fs.writeFileSync(path.join(downloads,name),bytes);
+  const unrelated='MyChat-Windows-x64.zip.sig';
+  fs.writeFileSync(path.join(downloads,unrelated),randomBytes(384));
+
+  await serve(dir,async()=>{
+    const release=await client().request('version');
+    assert.deepEqual(release,{server:'1.6.0',macOS:'1.6.0',windows:'1.6.0'});
+    assert.deepEqual(await (await fetch(url+'healthz')).json(),{status:'ok',version:release.server});
+    assert.match(await (await fetch(url)).text(),/<meta name="mychat-version" content="1\.6\.0">/);
+    for(const [name,bytes] of contents){
+      const response=await fetch(url+'downloads/'+name);
+      assert.equal(response.status,200,name);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes,name);
+    }
+    assert.equal((await fetch(url+'downloads/'+unrelated)).status,404);
+    const missing=packages[0]+'.sig';
+    fs.unlinkSync(path.join(downloads,missing));
+    assert.equal((await fetch(url+'downloads/'+missing)).status,404);
+  },{downloads});
+});
 
 test('legacy JSON, SQLite restart, delta sync, private attachments and verified snapshot export',async t=>{
   const dir=directory(t),file='f_'+random(),chat='c_'+random(),uid='u_'+random();

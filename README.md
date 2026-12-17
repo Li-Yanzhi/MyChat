@@ -85,7 +85,7 @@ scripts/build-mac.sh
 (cd dist && shasum -a 256 *.exe *.zip *.dmg > SHA256SUMS)
 ```
 
-请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。新版本需要同步提高服务端 `desktopVersion`、macOS 版本和两个 Windows 工程的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
+请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DesktopVersion`](server/Http.cs)、macOS 版本和两个 Windows 工程的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
 
 将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
 

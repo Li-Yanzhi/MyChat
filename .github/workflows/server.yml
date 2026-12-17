@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           # Last Go server before the .NET cutover.
-          ref: 62509438c0e005db0a67cc1a3d9775daf64f4e76
+          ref: 88551bc72c23be7a06bc8c0c8538f44162401151
           path: legacy
       - uses: actions/setup-go@v6
         with:
