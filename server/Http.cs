@@ -185,8 +185,7 @@ internal sealed partial class ChatApp
         {
             if (prefs)
             {
-                using var doc = JsonDocument.Parse(body);
-                if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new ApiError(400, "无效的 JSON 对象");
+                using var doc = ParsePrefs(body);
                 return (new Params(), body);
             }
             var input = JsonSerializer.Deserialize<Params>(body, InputJson);

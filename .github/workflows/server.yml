@@ -1,0 +1,47 @@
+name: Server regressions
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          # Last Go server before the .NET cutover.
+          ref: 62509438c0e005db0a67cc1a3d9775daf64f4e76
+          path: legacy
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: legacy/go.sum
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Build compatibility reference
+        working-directory: legacy
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/mychat-go" .
+      - name: Install Chromium
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npx playwright install --with-deps chromium
+      - name: Test server, Go round trip, and UI
+        run: MYCHAT_LEGACY_BIN="$RUNNER_TEMP/mychat-go" scripts/test.sh --ui
+      - name: Smoke test the published Linux bundle
+        run: |
+          scripts/build-server.sh
+          data="$(mktemp -d)"
+          printf '{"format":1,"users":[{"id":"owner"}],"sessions":{},"files":{},"chats":[]}' > "$data/chat.json"
+          build/publish/mychat -data "$data" -migrate-check

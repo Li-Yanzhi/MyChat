@@ -34,6 +34,8 @@ internal sealed partial class ChatApp : BackgroundService
         })
     };
     private static readonly JsonSerializerOptions InputJson = new(Json) { RespectNullableAnnotations = true };
+    private static readonly JsonDocumentOptions PrefsJson = new() { MaxDepth = 10_000 };
+    private static readonly JsonSerializerOptions StateJson = new(Json) { MaxDepth = PrefsJson.MaxDepth + 1 };
     private readonly Storage disk;
     private readonly ILogger<ChatApp> log;
     private readonly string DataDir;
@@ -116,6 +118,14 @@ internal sealed partial class ChatApp : BackgroundService
 
     private string PrefsPath(string uid) => Path.Combine(DataDir, $"prefs-{uid}.json");
 
+    internal static JsonDocument ParsePrefs(ReadOnlyMemory<byte> bytes)
+    {
+        var document = JsonDocument.Parse(bytes, PrefsJson);
+        if (document.RootElement.ValueKind == JsonValueKind.Object) return document;
+        document.Dispose();
+        throw new JsonException("无效的 JSON 对象");
+    }
+
     private byte[] Prefs(string uid)
     {
         try { return File.ReadAllBytes(PrefsPath(uid)); }
@@ -162,8 +172,7 @@ internal sealed partial class ChatApp : BackgroundService
     private byte[] State(string uid, long since)
     {
         var bytes = Prefs(uid);
-        using var prefs = JsonDocument.Parse(bytes);
-        if (prefs.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("读取个人设置失败");
+        using var prefs = ParsePrefs(bytes);
         var wallet = Wallet(uid, NowMs, out var next);
         if (next > 0 && (nextExpiry == 0 || next < nextExpiry)) nextExpiry = next;
         var chats = Db.Chats.Where(c => c.Members.Contains(uid)).Select(c => c with
@@ -190,6 +199,6 @@ internal sealed partial class ChatApp : BackgroundService
             epoch, readPrivate = Db.ReadPrivate.GetValueOrDefault(uid), wallet, version = Version,
             me = uid, users, chats, posts = Db.Posts.Where(p => Db.Friends(uid, p.From)),
             prefsTag = Digest(Encoding.UTF8.GetString(bytes)), prefs = prefs.RootElement, signals = SignalsFor(uid), requests
-        }, Json);
+        }, StateJson);
     }
 }

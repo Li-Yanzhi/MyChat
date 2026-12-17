@@ -6,10 +6,12 @@ const {once}=require('node:events');
 const {createHmac,pbkdf2Sync,randomBytes,randomUUID}=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs');
+const http=require('node:http');
 const path=require('node:path');
 const os=require('node:os');
 
 const binary=path.resolve('build','cloud-local'+(process.platform==='win32'?'.exe':''));
+const legacyBinary=process.env.MYCHAT_LEGACY_BIN;
 const port=18791,url=`http://127.0.0.1:${port}/`;
 const env={...process.env,PORT:String(port),MYCHAT_HOST:'',MYCHAT_DOWNLOADS:'',MYCHAT_SNAPSHOT:''};
 const random=()=>randomBytes(24).toString('base64url');
@@ -18,14 +20,15 @@ function directory(t){
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   return dir;
 }
-function maintain(dir,args,success=true){
-  const r=spawnSync(binary,['-data',dir,...args],{env,encoding:'utf8',timeout:10000});
+function maintain(dir,args,success=true,executable=binary){
+  const r=spawnSync(executable,[`-data=${dir}`,...args],{env,encoding:'utf8',timeout:30000});
   if(r.error)throw r.error;
-  assert.equal(r.status,success?0:1,r.stderr);
+  assert.equal(r.status,success===true?0:1,r.stderr);
+  if(success instanceof RegExp)assert.match(r.stderr,success);
   return r.stdout;
 }
-async function serve(dir,run,snapshot=false){
-  const server=spawn(binary,['-data',dir],{env:{...env,MYCHAT_SNAPSHOT:snapshot?'1':''},stdio:['ignore','pipe','inherit']});
+async function serve(dir,run,{snapshot=false,executable=binary,host=''}={}){
+  const server=spawn(executable,['-data',dir],{env:{...env,MYCHAT_HOST:host,MYCHAT_SNAPSHOT:snapshot?'1':''},stdio:['ignore','pipe','inherit']});
   const closed=once(server,'close');
   try{
     await new Promise((resolve,reject)=>{
@@ -33,7 +36,14 @@ async function serve(dir,run,snapshot=false){
       server.stdout.on('data',b=>{if(b.includes('MyChat ready')){clearTimeout(timer);resolve()}});
       closed.then(code=>{clearTimeout(timer);reject(new Error('Startup failed: '+code))},reject);
     });
-    assert.equal((await fetch(url+'healthz')).status,200);
+    // The Go executable prints its banner just before binding the listener.
+    for(let i=0;;i++){
+      const health=await fetch(url+'healthz').catch(error=>{
+        if(error.cause?.code!=='ECONNREFUSED'||i>=40)throw error;
+      });
+      if(health){assert.equal(health.status,200);break}
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
     await run();
   }finally{
     server.kill();
@@ -53,7 +63,7 @@ function client(){
     if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
     return data;
   }
-  return {send,request,state:()=>request('state')};
+  return {send,request,state:()=>request('state'),get cookie(){return cookie}};
 }
 
 test('legacy JSON, SQLite restart, delta sync, private attachments and verified snapshot export',async t=>{
@@ -114,13 +124,68 @@ test('legacy JSON, SQLite restart, delta sync, private attachments and verified 
   await serve(dest,async()=>{
     assert.equal((await me.state()).prefs.theme,'dark');
     await me.request('send',{chat,text:'快照'});
-  },true);
+  },{snapshot:true});
   assert(fs.readdirSync(dest).some(name=>name.startsWith('pre-migration-')));
   assert.match(maintain(dest,['-migrate-check']),/3 messages/);
   fs.truncateSync(path.join(dest,'files',file),1);
   maintain(dest,['-migrate-check'],false);
   fs.renameSync(path.join(dir,'mychat.sqlite'),path.join(dir,'moved.sqlite'));
   maintain(dir,['-migrate-check'],false);
+});
+
+test('Go-sized emoji history imports, remains writable and exports in the legacy format',async t=>{
+  const dir=directory(t),uid='u_'+random(),chat='c_'+random();
+  const password=random(),salt=random(),login={handle:'archive',password};
+  const hash=pbkdf2Sync(password,salt,600000,32,'sha256').toString('base64url');
+  const data={
+    format:1,users:[{id:'owner'},{id:uid,handle:login.handle}],sessions:{},
+    cloud:{Logins:{archive:{UID:uid,Salt:salt,Hash:hash}},Contacts:{},Pending:{},Expires:{}},
+    chats:[{id:chat,name:'',members:[uid]}],files:{},posts:[]
+  };
+  const text='\u{1f600}'.repeat(12000);
+  data.chats[0].messages=Array.from({length:250},(_,i)=>({id:`archive-${i}`,from:uid,at:i,kind:'text',text}));
+  fs.writeFileSync(path.join(dir,'chat.json'),JSON.stringify(data));
+  if(legacyBinary)maintain(dir,['-migrate-check'],true,legacyBinary);
+  assert.match(maintain(dir,['-migrate-check=true','-cloud=false']),/250 messages/);
+  const me=client();
+  await serve(dir,async()=>{
+    await me.request('login',login);
+    assert.equal((await me.state()).chats[0].messages[249].text,text);
+    await me.request('send',{chat,text:'after cutover'});
+  });
+  const dest=path.join(dir,'rollback');
+  maintain(dir,[`-export-legacy=${dest}`]);
+  if(legacyBinary)assert.match(maintain(dest,['-migrate-check'],true,legacyBinary),/251 messages/);
+  await serve(dest,async()=>{
+    assert.equal((await me.state()).chats[0].messages.at(-1).text,'after cutover');
+  },{executable:legacyBinary??binary});
+
+  const oversized=directory(t);
+  const escaped='&'.repeat(16000);
+  data.chats[0].messages=Array.from({length:350},(_,i)=>({id:`oversized-${i}`,from:uid,at:i,kind:'text',text:escaped}));
+  fs.writeFileSync(path.join(oversized,'chat.json'),JSON.stringify(data));
+  maintain(oversized,['-migrate-check'],/云端存储已满/);
+});
+
+test('legacy preferences keep their JSON depth across maintenance and state sync',async t=>{
+  const dir=directory(t),me=client();
+  const nested=depth=>'{"nested":'+'['.repeat(depth-1)+'42'+']'.repeat(depth-1)+'}';
+  let actor;
+  await serve(dir,async()=>{
+    await me.request('register',{handle:'prefdepth',password:random()});
+    actor=(await me.state()).me;
+    await me.request('prefs',JSON.parse(nested(1200)));
+  });
+  const prefs=path.join(dir,`prefs-${actor}.json`);
+  fs.writeFileSync(prefs,nested(10000));
+  maintain(dir,['-migrate-check']);
+  await serve(dir,async()=>{
+    let value=(await me.state()).prefs.nested;
+    for(let i=1;i<10000;i++){assert.equal(value.length,1);value=value[0]}
+    assert.equal(value,42);
+  });
+  fs.writeFileSync(prefs,nested(10001));
+  maintain(dir,['-migrate-check'],/读取个人设置失败: prefs-/);
 });
 
 test('account protection, single-use recovery, session invalidation and push settings',async t=>{
@@ -179,5 +244,90 @@ test('atomic point spending, rollback on SQLite write failure and retry',async t
     await b.request('settle',claim);
     assert.equal((await a.state()).wallet.balance,300);
     assert.equal((await b.state()).wallet.balance,1700);
+  });
+});
+
+test('public host and origin checks preserve secure cookies',async t=>{
+  const host='chat.example.test';
+  function withOrigin(origin,body){
+    const headers={Host:host,Origin:origin};
+    if(body)Object.assign(headers,{'X-MyChat-Client':'1','Content-Type':'application/json'});
+    return new Promise((resolve,reject)=>{
+      const req=http.request(url+(body?'api/register':''),{headers,method:body?'POST':'GET'},res=>{
+        res.resume();
+        resolve(res);
+      });
+      req.on('error',reject);
+      req.end(body&&JSON.stringify(body));
+    });
+  }
+  await serve(directory(t),async()=>{
+    assert.equal((await fetch(url)).status,403);
+    assert.equal((await withOrigin('https://wrong.example')).statusCode,403);
+    const origin='https://'+host;
+    assert.equal((await withOrigin(origin)).statusCode,200);
+    const registered=await withOrigin(origin,{handle:'publichost',password:random()});
+    assert.equal(registered.statusCode,200);
+    assert.match(registered.headers['strict-transport-security'],/max-age=31536000/);
+    const [cookie]=registered.headers['set-cookie'];
+    assert.match(cookie,/^__Host-mychat=/);
+    assert.match(cookie,/;\s*secure\b/i);
+    assert.match(cookie,/;\s*httponly\b/i);
+    assert.match(cookie,/;\s*samesite=strict\b/i);
+  },{host});
+});
+
+test('relay requires the accepted devices and the exact origin',async t=>{
+  await serve(directory(t),async()=>{
+    const a=client(),b=client(),other=client(),guest=client();
+    const login={handle:'relaybob',password:random()};
+    await a.request('register',{handle:'relayalice',password:random()});
+    await b.request('register',login);
+    await guest.request('register',{handle:'relayguest',password:random()});
+    await other.request('login',login);
+    const {me:alice}=await a.request('state?callable=1');
+    const {me:bob}=await b.request('state?callable=1');
+    await b.request('friend',{id:'relayalice'});
+    await a.request('answerFriend',{id:bob,enabled:true});
+    const devices=(await b.request('devices',{})).items;
+    assert.equal(devices.length,2);
+    const otherDevice=devices.find(d=>!d.current);
+    await guest.request('signoutDevice',{id:otherDevice.id},400);
+
+    const call='reviewcall';
+    await a.request('signal',{to:bob,call,type:'invite'});
+    await b.request('signal',{to:alice,call,type:'accept'});
+    await other.request('signal',{to:alice,call,type:'relay'},400);
+    await a.request('signal',{to:bob,call,type:'relay'});
+    const origin=new URL(url).origin;
+    const endpoint=`ws://127.0.0.1:${port}/api/relay?call=${call}`;
+    const sockets=[];
+    function connect(who,from){
+      const headers={Cookie:who.cookie};
+      if(from)headers.Origin=from;
+      const socket=new WebSocket(endpoint,{headers});
+      socket.binaryType='arraybuffer';
+      sockets.push(socket);
+      return socket;
+    }
+    const event=async(socket,type)=>(await once(socket,type,{signal:AbortSignal.timeout(5000)}))[0];
+    const opened=socket=>Promise.race([event(socket,'open').then(()=>true),event(socket,'error').then(()=>false)]);
+    try{
+      for(const [who,from] of [[a,undefined],[a,'https://wrong.example'],[guest,origin],[other,origin]])
+        assert.equal(await opened(connect(who,from)),false);
+      const left=connect(a,origin),right=connect(b,origin);
+      assert.deepEqual(await Promise.all([opened(left),opened(right)]),[true,true]);
+      assert.equal(await opened(connect(a,origin)),false);
+      const packet=randomBytes(123),message=event(right,'message');
+      left.send(packet);
+      assert.deepEqual(Buffer.from((await message).data),packet);
+      const closed=event(right,'close');
+      await a.request('signal',{to:bob,call,type:'end'});
+      await closed;
+    }finally{
+      for(const socket of sockets)socket.close();
+    }
+    await b.request('signoutDevice',{id:otherDevice.id});
+    await other.request('state',undefined,401);
   });
 });

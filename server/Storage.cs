@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Data.Sqlite;
@@ -7,6 +9,7 @@ namespace MyChat;
 internal sealed class Storage : IDisposable
 {
     private const string DatabaseName = "mychat.sqlite";
+    private const int SnapshotLimit = 32 << 20;
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS app_state (
          id INTEGER PRIMARY KEY CHECK(id=1), document BLOB NOT NULL
@@ -23,10 +26,15 @@ internal sealed class Storage : IDisposable
         CREATE INDEX IF NOT EXISTS messages_sender ON messages(chat_id,sender_id,created_ms);
         """;
 
-    // app_state retains the original Go document shape without serializing the separate tables.
-    private static readonly JsonSerializerOptions MetadataJson = new(ChatApp.Json)
+    private static readonly JsonSerializerOptions SnapshotJson = new(ChatApp.Json)
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(type =>
+        TypeInfoResolver = ChatApp.Json.TypeInfoResolver!.WithAddedModifier(OmitLegacyDefaults)
+    };
+
+    // app_state retains the original Go document shape without serializing the separate tables.
+    private static readonly JsonSerializerOptions MetadataJson = new(SnapshotJson)
+    {
+        TypeInfoResolver = SnapshotJson.TypeInfoResolver!.WithAddedModifier(type =>
         {
             if (type.Type == typeof(Database))
                 type.Properties.Single(p => p.Name == "files").Get = _ => new Dictionary<string, Upload>();
@@ -38,6 +46,22 @@ internal sealed class Storage : IDisposable
             }
         })
     };
+
+    private static void OmitLegacyDefaults(JsonTypeInfo type)
+    {
+        foreach (var property in type.Properties)
+        {
+            string name = property.Name;
+            bool optional =
+                type.Type == typeof(Database) && name is "security" or "push" or "readPrivate" or "devices" or "greetings" or "groupLinks" or "pointOrders" ||
+                type.Type == typeof(Profile) && name is "region" or "gender" or "handle" or "bio" ||
+                type.Type == typeof(Chat) && name is "receipts" or "leader" or "notice" ||
+                type.Type == typeof(SecurityRecord) ||
+                type.Type == typeof(PointOrder) && name is "eligible" or "claims" or "closed";
+            if (optional)
+                property.ShouldSerialize = (_, value) => value is not (null or "" or 0L or ICollection { Count: 0 });
+        }
+    }
 
     private readonly string dir;
     private readonly FileStream instanceLock;
@@ -162,7 +186,7 @@ internal sealed class Storage : IDisposable
         {
             Db = ReadDatabase(document);
             ReadRows();
-            saved = JsonSerializer.SerializeToUtf8Bytes(Db, ChatApp.Json);
+            saved = JsonSerializer.SerializeToUtf8Bytes(Db, SnapshotJson);
             return;
         }
         if (initialized) throw new InvalidDataException("数据库缺少状态记录，拒绝覆盖");
@@ -219,9 +243,8 @@ internal sealed class Storage : IDisposable
     {
         try
         {
-            byte[] next = JsonSerializer.SerializeToUtf8Bytes(Db, ChatApp.Json);
-            if (Db.Cloud is not null && next.Length > (32 << 20))
-                throw new InvalidDataException("云端存储已满");
+            byte[] next = JsonSerializer.SerializeToUtf8Bytes(Db, SnapshotJson);
+            CheckSnapshotQuota(next);
             Commit(version);
             saved = next;
         }
@@ -230,6 +253,51 @@ internal sealed class Storage : IDisposable
             if (saved.Length != 0) Db = ReadDatabase(saved);
             throw;
         }
+    }
+
+    private void CheckSnapshotQuota(ReadOnlySpan<byte> snapshot)
+    {
+        // Go's JSON encoder can use at most six bytes for a single UTF-8 byte.
+        if (Db.Cloud is null || snapshot.Length <= SnapshotLimit / 6) return;
+
+        long length = snapshot.Length;
+        var reader = new Utf8JsonReader(snapshot);
+        while (reader.Read())
+        {
+            if (reader.TokenType is not (JsonTokenType.String or JsonTokenType.PropertyName)) continue;
+            ReadOnlySpan<byte> encoded = reader.ValueSpan;
+            if (!reader.ValueIsEscaped)
+            {
+                length += LegacyStringLength(encoded) - encoded.Length;
+                continue;
+            }
+
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(encoded.Length);
+            try
+            {
+                int count = reader.CopyString(buffer);
+                length += LegacyStringLength(buffer.AsSpan(0, count)) - encoded.Length;
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        }
+        if (length > SnapshotLimit) throw new InvalidDataException("云端存储已满");
+    }
+
+    // Match Go's UTF-8 and HTML escaping so the quota still permits a legacy rollback.
+    private static int LegacyStringLength(ReadOnlySpan<byte> text)
+    {
+        int length = text.Length;
+        for (int i = 0; i < text.Length; i++)
+        {
+            length += text[i] switch
+            {
+                (byte)'"' or (byte)'\\' or (byte)'\b' or (byte)'\f' or (byte)'\n' or (byte)'\r' or (byte)'\t' => 1,
+                (byte)'<' or (byte)'>' or (byte)'&' or < 0x20 => 5,
+                0xe2 when i + 2 < text.Length && text[i + 1] == 0x80 && text[i + 2] is 0xa8 or 0xa9 => 3,
+                _ => 0
+            };
+        }
+        return length;
     }
 
     private int Execute(SqliteTransaction tx, string sql, params object[] values)
@@ -320,6 +388,12 @@ internal sealed class Storage : IDisposable
         using var check = Command("PRAGMA integrity_check");
         if (check.ExecuteScalar() as string != "ok") throw new InvalidDataException("数据库完整性校验失败");
         CheckAttachments(dir, Db);
+        CheckSnapshotQuota(saved);
+        foreach (string prefs in PreferenceFiles(dir, Db))
+        {
+            try { using var document = ChatApp.ParsePrefs(File.ReadAllBytes(prefs)); }
+            catch (JsonException ex) { throw new InvalidDataException($"读取个人设置失败: {Path.GetFileName(prefs)}", ex); }
+        }
         Console.WriteLine($"Verified {Db.Chats.Count} chats, {rows.Count} messages, {Db.Files.Count} attachments");
         if (string.IsNullOrEmpty(destination)) return;
 
@@ -356,7 +430,7 @@ internal sealed class Storage : IDisposable
             ReplaceFile(Path.Combine(trial, "chat.json"), original);
             using (var first = new Storage(trial, true)) first.Maintain(null);
             using (var reopened = new Storage(trial, true)) reopened.Maintain(restore);
-            var expected = JsonSerializer.SerializeToElement(db, ChatApp.Json);
+            var expected = JsonSerializer.SerializeToElement(db, SnapshotJson);
             var actual = JsonElement.Parse(File.ReadAllBytes(Path.Combine(restore, "chat.json")));
             if (!JsonElement.DeepEquals(expected, actual)) throw new InvalidDataException("迁移后数据校验不一致");
 
@@ -399,12 +473,17 @@ internal sealed class Storage : IDisposable
         PrivateDirectory(Path.Combine(dest, "files"));
         foreach (var id in db.Files.Keys)
             CopyPrivate(Path.Combine(source, "files", id), Path.Combine(dest, "files", id));
+        foreach (string path in PreferenceFiles(source, db))
+            CopyPrivate(path, Path.Combine(dest, Path.GetFileName(path)));
+    }
+
+    private static IEnumerable<string> PreferenceFiles(string dir, Database db)
+    {
         foreach (var user in db.Users)
         {
             if (!SafeId(user.Id)) throw new InvalidDataException("账号编号错误");
-            string name = $"prefs-{user.Id}.json";
-            string path = Path.Combine(source, name);
-            if (Exists(path)) CopyPrivate(path, Path.Combine(dest, name));
+            string path = Path.Combine(dir, $"prefs-{user.Id}.json");
+            if (Exists(path)) yield return path;
         }
     }
 

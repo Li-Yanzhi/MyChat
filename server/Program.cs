@@ -6,12 +6,16 @@ string? data = null, export = null;
 bool verify = false;
 for (int i = 0; i < args.Length; i++)
 {
-    switch (args[i])
+    string arg = args[i];
+    int equals = arg.IndexOf('=');
+    string flag = equals < 0 ? arg : arg[..equals];
+    string? value = equals < 0 ? null : arg[(equals + 1)..];
+    switch (flag)
     {
-        case "-data" or "--data" when i + 1 < args.Length: data = args[++i]; break;
-        case "-export-legacy" or "--export-legacy" when i + 1 < args.Length: export = args[++i]; break;
-        case "-migrate-check" or "--migrate-check": verify = true; break;
-        case "-cloud" or "--cloud": break;
+        case "-data" or "--data" when value != null || i + 1 < args.Length: data = value ?? args[++i]; break;
+        case "-export-legacy" or "--export-legacy" when value != null || i + 1 < args.Length: export = value ?? args[++i]; break;
+        case "-migrate-check" or "--migrate-check" when LegacyBool(value) is bool result: verify = result; break;
+        case "-cloud" or "--cloud" when LegacyBool(value).HasValue: break;
         default:
             Console.Error.WriteLine("用法: mychat -data <目录> [-migrate-check | -export-legacy <新目录>]");
             return 2;
@@ -22,6 +26,13 @@ if (string.IsNullOrWhiteSpace(data) || export?.Trim() == "")
     Console.Error.WriteLine("请使用 -data 指定独立的数据目录，导出时请指定新的目标目录。");
     return 2;
 }
+
+static bool? LegacyBool(string? value) => value switch
+{
+    null or "1" or "t" or "T" or "true" or "TRUE" or "True" => true,
+    "0" or "f" or "F" or "false" or "FALSE" or "False" => false,
+    _ => null
+};
 
 try
 {
@@ -34,7 +45,8 @@ try
         return 0;
     }
 
-    if (!int.TryParse(Environment.GetEnvironmentVariable("PORT") ?? "8080", out int port) || port is < 1 or > 65535)
+    var rawPort = Environment.GetEnvironmentVariable("PORT");
+    if (!int.TryParse(string.IsNullOrEmpty(rawPort) ? "8080" : rawPort, out int port) || port is < 1 or > 65535)
         throw new InvalidDataException("PORT 端口无效");
     var host = Environment.GetEnvironmentVariable("MYCHAT_HOST");
     bool dev = string.IsNullOrEmpty(host);

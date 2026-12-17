@@ -41,7 +41,7 @@ dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
 
 打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。网页和二维码组件在编译时嵌入服务端，扫码仍在浏览器本地进行。修改网页后需重新构建。已有实例请先停服备份，用 [迁移检查](STORAGE.md) 验证原数据目录的副本，不需要转换已有 SQLite 表。
 
-运行 `scripts/test.sh`（Bash）验证服务端。`scripts/test.sh --ui` 还会运行 Playwright 测试，需安装 Chromium（`npx playwright install chromium`）或设置 `BROWSER_BIN`。
+运行 `scripts/test.sh`（Bash）验证服务端。`scripts/test.sh --ui` 还会运行 Playwright 测试，需安装 Chromium（`npx playwright install chromium`）或设置 `BROWSER_BIN`。CI 还会用切换前的 Go 服务端验证 SQLite 升级、写入和导出回读；本地可设置 `MYCHAT_LEGACY_BIN` 指向编译好的旧服务端来运行同一验证。npm lockfile 不固定软件源地址，使用环境中配置的 npm registry。
 
 ## 部署到自己的 Linux 服务器
 
