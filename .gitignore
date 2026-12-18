@@ -5,11 +5,12 @@
 /server/bin/
 /server/obj/
 
-/windows/**/bin/
-/windows/**/obj/
-/windows/MyChat.ico
+/clients/desktop/windows/**/bin/
+/clients/desktop/windows/**/obj/
+/clients/desktop/windows/MyChat.ico
+/clients/desktop/windows/ServerUrl.g.cs
 
-/web/qr/
+/clients/web/public/qr/
 /data/
 .env*
 *.pem
@@ -18,7 +19,13 @@
 *.log
 chat.json
 prefs-*.json
+
+# Generated files left by builds from the previous directory layout.
+/windows/**/bin/
+/windows/**/obj/
+/windows/MyChat.ico
 /windows/ServerUrl.g.cs
+/web/qr/
 
 *.sqlite*
 *.db-journal

@@ -9,14 +9,16 @@ const fs=require('node:fs');
 const http=require('node:http');
 const path=require('node:path');
 const os=require('node:os');
+const vm=require('node:vm');
 
 const binary=path.resolve('build','cloud-local'+(process.platform==='win32'?'.exe':''));
 const legacyBinary=process.env.MYCHAT_LEGACY_BIN;
 const port=18791,url=`http://127.0.0.1:${port}/`;
-const env={...process.env,PORT:String(port),MYCHAT_HOST:'',MYCHAT_DOWNLOADS:'',MYCHAT_SNAPSHOT:''};
+const env={...process.env,PORT:String(port),MYCHAT_HOST:'',MYCHAT_DOWNLOADS:'',MYCHAT_SNAPSHOT:'',MYCHAT_BIND_ALL:'',
+  MYCHAT_ADMIN_USER_IDS:''};
 const random=()=>randomBytes(24).toString('base64url');
-function directory(t){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mychat-test-'));
+function directory(t,base=os.tmpdir()){
+  const dir=fs.mkdtempSync(path.join(base,'mychat-test-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   return dir;
 }
@@ -27,9 +29,11 @@ function maintain(dir,args,success=true,executable=binary){
   if(success instanceof RegExp)assert.match(r.stderr,success);
   return r.stdout;
 }
-async function serve(dir,run,{snapshot=false,executable=binary,host='',downloads=''}={}){
+async function serve(dir,run,{snapshot=false,executable=binary,host='',downloads='',bindAll='',adminIds=''}={}){
+  const temp=snapshot?fs.mkdtempSync(path.join(os.tmpdir(),'mychat-test-snapshot-')):null;
   const server=spawn(executable,['-data',dir],{
-    env:{...env,MYCHAT_HOST:host,MYCHAT_DOWNLOADS:downloads,MYCHAT_SNAPSHOT:snapshot?'1':''},
+    env:{...env,MYCHAT_HOST:host,MYCHAT_DOWNLOADS:downloads,MYCHAT_SNAPSHOT:snapshot?'1':'',MYCHAT_BIND_ALL:bindAll,
+      MYCHAT_ADMIN_USER_IDS:adminIds,...(temp?{TMP:temp,TEMP:temp,TMPDIR:temp}:{})},
     stdio:['ignore','pipe','inherit']
   });
   const closed=once(server,'close');
@@ -51,6 +55,7 @@ async function serve(dir,run,{snapshot=false,executable=binary,host='',downloads
   }finally{
     server.kill();
     await closed;
+    if(temp)fs.rmSync(temp,{recursive:true,force:true});
   }
 }
 function client(){
@@ -68,6 +73,193 @@ function client(){
   }
   return {send,request,state:()=>request('state'),get cookie(){return cookie}};
 }
+
+test('container network access requires an explicit bind opt-in',async t=>{
+  const iface=Object.values(os.networkInterfaces()).flat().find(address=>address?.family==='IPv4'&&!address.internal);
+  if(!iface)return t.skip('No non-loopback IPv4 interface');
+  const health=()=>fetch(`http://${iface.address}:${port}/healthz`,{signal:AbortSignal.timeout(3000)});
+  const dir=directory(t),host='chat.example.test';
+  await serve(dir,async()=>{
+    await assert.rejects(health(),error=>error.cause?.code==='ECONNREFUSED');
+  },{host});
+  await serve(dir,async()=>{
+    const response=await health();
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).status,'ok');
+  },{host,bindAll:'1'});
+});
+
+test('invalid bind configuration fails startup with a clear error',t=>{
+  const result=spawnSync(binary,['-data',directory(t)],{
+    env:{...env,MYCHAT_BIND_ALL:'true'},encoding:'utf8',timeout:5000
+  });
+  if(result.error)throw result.error;
+  assert.equal(result.status,1,result.stderr);
+  assert.match(result.stderr,/MYCHAT_BIND_ALL/);
+});
+
+test('admin allowlist, private metrics and reversible account controls',async t=>{
+  const dir=directory(t),admin=client(),user=client(),device=client(),guest=client();
+  const operator={handle:'operator',password:random()},member={handle:'member',password:random()};
+  let adminId,userId;
+  await serve(dir,async()=>{
+    await guest.request('admin/status',undefined,404);
+    assert.equal((await fetch(url+'admin/')).status,404);
+    await admin.request('register',operator);
+    await user.request('register',member);
+    await device.request('login',member);
+    const adminState=await admin.state(),userState=await user.state();
+    adminId=adminState.me;
+    userId=userState.me;
+    const chat=userState.chats.find(item=>item.members.length===1).id;
+    const content='attachment fixture';
+    const upload=new FormData();
+    upload.append('file',new Blob([content],{type:'text/plain'}),'private-fixture.txt');
+    const attached=await user.request('upload',upload);
+    await user.request('send',{chat,text:'private fixture text'});
+    await user.request('send',{chat,kind:'file',file:attached.id});
+    await user.request('send',{chat,kind:'file',file:attached.id});
+  });
+  const invalid=spawnSync(binary,['-data',dir],{
+    env:{...env,MYCHAT_ADMIN_USER_IDS:operator.handle},encoding:'utf8',timeout:5000
+  });
+  if(invalid.error)throw invalid.error;
+  assert.equal(invalid.status,1,invalid.stderr);
+  assert.match(invalid.stderr,/MYCHAT_ADMIN_USER_IDS/);
+
+  await serve(dir,async()=>{
+    const manage=(id,action,status=200)=>admin.request('admin/users/action',{id,action},status);
+    await guest.request('admin/status',undefined,401);
+    assert.equal((await fetch(url+'admin/')).status,401);
+    for(const endpoint of ['status','users'])await user.request(`admin/${endpoint}`,undefined,403);
+    await user.request('admin/users/action',{id:adminId,action:'disable'},403);
+    assert.equal((await fetch(url+'admin/admin.js',{headers:{cookie:user.cookie}})).status,403);
+    const page=await fetch(url+'admin/',{headers:{cookie:admin.cookie}});
+    assert.equal(page.status,200);
+    assert.equal(page.headers.get('cache-control'),'no-store');
+    assert.match(await page.text(),/\/admin\/admin\.js/);
+    const status=await admin.request('admin/status');
+    assert.equal(status.status,'ok');
+    assert.ok(status.runtime.uptimeSeconds>0);
+    assert.ok(status.runtime.cpuPercent>=0&&status.runtime.cpuPercent<=100);
+    assert.ok(status.runtime.workingSetBytes>0&&status.runtime.diskTotalBytes>0);
+    assert.ok(status.traffic.completedRequests>0&&status.traffic.averageRequestMs>=0);
+    assert.equal(status.application.accounts,2);
+    assert.equal(status.application.messages,3);
+    assert.equal(status.application.messagesWithAttachments,2);
+    assert.deepEqual(status.application.messagesByType,{text:1,file:2});
+    assert.equal(status.application.attachments,1);
+    assert.equal(status.application.attachmentBytes,18);
+    assert.deepEqual(status.application.attachmentsByType,{file:{count:1,bytes:18}});
+    assert.doesNotMatch(JSON.stringify(status),/private.fixture/);
+    const before=(await admin.request('admin/users')).find(item=>item.id===userId);
+    assert.deepEqual(before,{id:userId,handle:'member',name:'member',blocked:false,administrator:false,online:false,activeSessions:2});
+    await manage(adminId,'disable',403);
+    await manage('missing','disable',404);
+    await manage(userId,'delete',400);
+    assert.equal((await manage(userId,'signout')).activeSessions,0);
+    await user.request('state',undefined,401);
+    await device.request('state',undefined,401);
+    await user.request('login',member);
+    const disabled=await manage(userId,'disable');
+    assert.equal(disabled.blocked,true);
+    assert.equal(disabled.activeSessions,0);
+    await user.request('state',undefined,401);
+    await user.request('login',member,401);
+  },{adminIds:adminId});
+
+  await serve(dir,async()=>{
+    const current=(await admin.request('admin/users')).find(item=>item.id===userId);
+    assert.equal(current.blocked,true);
+    await user.request('login',member,401);
+    const enabled=await admin.request('admin/users/action',{id:userId,action:'enable'});
+    assert.equal(enabled.blocked,false);
+    await user.request('state',undefined,401);
+    await user.request('login',member);
+    assert.equal((await user.state()).me,userId);
+  },{adminIds:adminId});
+});
+
+test('admin reports stopped database writes until the snapshot server is restarted',async t=>{
+  const dir=directory(t),admin=client();
+  let adminId,chat;
+  await serve(dir,async()=>{
+    await admin.request('register',{handle:'snapshot_admin',password:random()});
+    const state=await admin.state();
+    adminId=state.me;
+    chat=state.chats.find(item=>item.members.length===1).id;
+  });
+  const mirror=path.join(dir,'mychat.sqlite'),backup=path.join(dir,'stored.sqlite');
+  await serve(dir,async()=>{
+    assert.equal((await admin.request('admin/status')).status,'ok');
+    fs.renameSync(mirror,backup);
+    fs.mkdirSync(mirror);
+    try{
+      await admin.request('send',{chat,text:'snapshot cannot replace a directory'},500);
+    }finally{
+      fs.rmdirSync(mirror);
+      fs.renameSync(backup,mirror);
+    }
+    await admin.request('send',{chat,text:'restoring the destination does not reopen SQLite'},500);
+    assert.equal((await admin.state()).me,adminId);
+    assert.equal((await admin.request('admin/status')).status,'storage-write-stopped');
+  },{snapshot:true,adminIds:adminId});
+  await serve(dir,async()=>{
+    assert.equal((await admin.request('admin/status')).status,'ok');
+    await admin.request('send',{chat,text:'restart has reopened SQLite'});
+  },{snapshot:true,adminIds:adminId});
+});
+
+test('admin disk capacity follows a data-directory link across filesystems',async t=>{
+  const local=directory(t),other=process.platform==='win32'?path.resolve('build'):'/dev/shm';
+  if(!fs.existsSync(other))return t.skip('No second test filesystem');
+  const volumeBytes=dir=>{
+    const {bsize,blocks}=fs.statfsSync(dir);
+    return bsize*blocks;
+  };
+  if(volumeBytes(local)===volumeBytes(other))return t.skip('Test filesystems have the same capacity');
+
+  const target=directory(t,other);
+  const link=path.join(local,'linked');
+  fs.symlinkSync(target,link,process.platform==='win32'?'junction':'dir');
+  const dir=path.join(link,'instance'),admin=client();
+  let adminId;
+  await serve(dir,async()=>{
+    await admin.request('register',{handle:'volume_admin',password:random()});
+    adminId=(await admin.state()).me;
+  });
+  await serve(dir,async()=>{
+    const {runtime}=await admin.request('admin/status');
+    assert.equal(runtime.diskTotalBytes,volumeBytes(path.join(target,'instance')));
+    assert.ok(runtime.diskAvailableBytes>=0&&runtime.diskAvailableBytes<=runtime.diskTotalBytes);
+  },{adminIds:adminId});
+});
+
+test('push notices ignore admin tabs and open or focus a chat tab',async t=>{
+  await serve(directory(t),async()=>{
+    const handler=new Map(),events=[];
+    let tabs=[{url:url+'admin/',focused:true,focus:()=>events.push('focused admin')}];
+    const response=await fetch(url+'notify-worker.js');
+    assert.equal(response.status,200);
+    vm.runInNewContext(await response.text(),{URL,self:{
+      addEventListener:(name,fn)=>handler.set(name,fn),
+      clients:{matchAll:async()=>tabs,openWindow:value=>events.push(`opened ${value}`)},
+      registration:{showNotification:()=>events.push('notification')}
+    }});
+    const dispatch=async name=>{
+      let done;
+      handler.get(name)({waitUntil:value=>{done=value},notification:{close(){}}});
+      await done;
+    };
+    await dispatch('push');
+    await dispatch('notificationclick');
+    assert.deepEqual(events,['notification','opened /']);
+    tabs.push({url:url+'index.html?from=push',focused:true,focus:()=>events.push('focused chat')});
+    await dispatch('push');
+    await dispatch('notificationclick');
+    assert.deepEqual(events,['notification','opened /','focused chat']);
+  });
+});
 
 test('desktop updates advertise the release and serve only the approved download names',async t=>{
   const dir=directory(t),downloads=path.join(dir,'downloads');

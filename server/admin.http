@@ -1,0 +1,26 @@
+@baseUrl = http://127.0.0.1:8080
+@adminCookie = mychat-test=REPLACE_WITH_LOCAL_ADMIN_COOKIE
+@targetId = REPLACE_WITH_NON_ADMIN_TEST_USER_ID
+
+### 后台页
+GET {{baseUrl}}/admin/
+Cookie: {{adminCookie}}
+
+### 运行状态及应用指标
+GET {{baseUrl}}/api/admin/status
+Cookie: {{adminCookie}}
+
+### 注册用户列表
+GET {{baseUrl}}/api/admin/users
+Cookie: {{adminCookie}}
+
+### 撤销测试账号的现有会话
+POST {{baseUrl}}/api/admin/users/action
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"id":"{{targetId}}","action":"signout"}
+
+### 未登录：已启用后台时返回 401
+GET {{baseUrl}}/api/admin/status

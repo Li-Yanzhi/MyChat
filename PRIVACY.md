@@ -23,4 +23,4 @@
 
 ## 第三方代码
 
-浏览器发行文件 `web/openpgp.min.js` 来自 [openpgp@6.3.3](https://www.npmjs.com/package/openpgp/v/6.3.3) 的 `dist/openpgp.min.js`，未修改。见 [LGPL 许可证](web/openpgp-LICENSE.txt) 和上方对应版本的源码。可在部署前替换为自行构建的兼容版本。
+浏览器发行文件 `clients/web/public/openpgp.min.js` 来自 [openpgp@6.3.3](https://www.npmjs.com/package/openpgp/v/6.3.3) 的 `dist/openpgp.min.js`，未修改。见 [LGPL 许可证](clients/web/public/openpgp-LICENSE.txt) 和上方对应版本的源码。可在部署前替换为自行构建的兼容版本。

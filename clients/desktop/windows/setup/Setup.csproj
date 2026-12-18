@@ -13,7 +13,7 @@
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="Microsoft.CSharp" />
-    <EmbeddedResource Include="../../dist/MyChat-Windows-x64.zip" LogicalName="MyChat.zip" />
+    <EmbeddedResource Include="../../../../dist/MyChat-Windows-x64.zip" LogicalName="MyChat.zip" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="All" />
   </ItemGroup>
 </Project>

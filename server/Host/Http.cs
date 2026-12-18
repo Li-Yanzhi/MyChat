@@ -19,6 +19,7 @@ internal sealed partial class ChatApp
 
     internal async Task HandleAsync(HttpContext context)
     {
+        operations?.Observe(context);
         try
         {
             var response = context.Response;
@@ -45,7 +46,14 @@ internal sealed partial class ChatApp
             if (request.Method is not ("GET" or "HEAD") &&
                 (request.Method != "POST" || request.Headers["X-MyChat-Client"] != "1"))
                 throw new ApiError(403, "请求来源无效");
-            if (!path.StartsWith("/api/", StringComparison.Ordinal))
+            if (path is "/admin" || path.StartsWith("/admin/", StringComparison.Ordinal))
+            {
+                lock (Gate) RequireAdmin(request);
+                await ServeFileAsync(context, path is "/admin" or "/admin/" ? "/admin/index.html" : path);
+            }
+            else if (path.StartsWith("/api/admin/", StringComparison.Ordinal))
+                await AdminApiAsync(context, path[11..]);
+            else if (!path.StartsWith("/api/", StringComparison.Ordinal))
                 await ServeFileAsync(context, path);
             else
                 await ApiAsync(context, path[5..]);
@@ -170,17 +178,7 @@ internal sealed partial class ChatApp
 
     private static async Task<(Params, byte[])> ReadInputAsync(HttpContext context, int limit, bool prefs = false)
     {
-        var request = context.Request;
-        if (request.ContentLength > limit) throw new ApiError(413, "请求内容过大");
-        using var stream = new MemoryStream();
-        var buffer = new byte[Math.Min(limit + 1, 8192)];
-        int count;
-        while ((count = await request.Body.ReadAsync(buffer, context.RequestAborted)) != 0)
-        {
-            if (stream.Length + count > limit) throw new ApiError(413, "请求内容过大");
-            stream.Write(buffer, 0, count);
-        }
-        byte[] body = stream.ToArray();
+        byte[] body = await ReadBodyAsync(context, limit);
         try
         {
             if (prefs)
@@ -195,6 +193,21 @@ internal sealed partial class ChatApp
             return (input, body);
         }
         catch (JsonException) { throw new ApiError(400, "无效的 JSON 对象或请求参数"); }
+    }
+
+    private static async Task<byte[]> ReadBodyAsync(HttpContext context, int limit)
+    {
+        var request = context.Request;
+        if (request.ContentLength > limit) throw new ApiError(413, "请求内容过大");
+        using var stream = new MemoryStream();
+        var buffer = new byte[Math.Min(limit + 1, 8192)];
+        int count;
+        while ((count = await request.Body.ReadAsync(buffer, context.RequestAborted)) != 0)
+        {
+            if (stream.Length + count > limit) throw new ApiError(413, "请求内容过大");
+            stream.Write(buffer, 0, count);
+        }
+        return stream.ToArray();
     }
 
     private object Dispatch(HttpRequest request, string uid, string session, string action, Params input, byte[] body)

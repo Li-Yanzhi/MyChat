@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #172539;
+  background: #edf2f7;
+  --surface: #fff;
+  --muted: #4a5b70;
+  --border: #cbd6e2;
+  --accent: #1452a0;
+  --danger: #a32032;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #e4ecf7;
+    background: #131b27;
+    --surface: #1d2938;
+    --muted: #b3c3d6;
+    --border: #46586e;
+    --accent: #9ac6fb;
+    --danger: #ff9aab;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 76rem); margin: 2rem auto; }
+header, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+header { justify-content: space-between; }
+header a, button { color: var(--accent); }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.75rem, 3vw, 2.5rem); }
+h2 { font-size: 1.25rem; margin-bottom: .85rem; }
+.eyebrow, .note, #refresh-status, small { color: var(--muted); font-size: .875rem; }
+.eyebrow { letter-spacing: .06em; }
+.toolbar { margin: 1rem 0; }
+button, input {
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  padding: .35rem .65rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .65; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#error { color: var(--danger); border-inline-start: .25rem solid; padding: .5rem 1rem; }
+section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+.cards, .breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .75rem; }
+.cards > div { border: 1px solid var(--border); border-radius: .5rem; padding: .65rem .8rem; }
+dt { color: var(--muted); font-size: .875rem; }
+dd { margin: .2rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.breakdowns { grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); align-items: start; }
+table { border-collapse: collapse; width: 100%; text-align: start; }
+caption { text-align: start; font-weight: 650; padding: .5rem; }
+th, td { padding: .5rem; text-align: start; border-bottom: 1px solid var(--border); }
+td { overflow-wrap: anywhere; }
+td button { margin: .15rem .4rem .15rem 0; }
+td small { display: block; }
+.note { margin-top: .75rem; }
+.table-scroll { overflow-x: auto; }
+#action-status:not(:empty) { margin: .6rem 0; }

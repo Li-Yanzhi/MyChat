@@ -50,7 +50,7 @@ final class SmokeTest {
                 let result=try await web.callAsyncJavaScript(ready,in:nil,contentWorld:.page) as? String ?? "FAIL login"
                 guard result.hasPrefix("PASS") else {return host.finishTest(false,result)}
                 print(result)
-                let script=try String(contentsOfFile:"tests/wk-relay.js",encoding:.utf8)
+                let script=try String(contentsOfFile:"tests/desktop/macos/wk-relay.js",encoding:.utf8)
                 let relay=try await web.callAsyncJavaScript(script,in:nil,contentWorld:.page) as? String ?? "FAIL relay"
                 host.finishTest(relay.hasPrefix("PASS"),relay)
             } catch {

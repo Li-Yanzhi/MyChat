@@ -127,7 +127,8 @@ internal sealed partial class ChatApp
                 if (action == "reset")
                 {
                     var rec = Security(uid);
-                    if (!exists || !ConsumeRecovery(rec, input.Recovery)) throw new ApiError(401, "账号或恢复码无效");
+                    if (!exists || Db.User(uid) is not { Blocked: false } || !ConsumeRecovery(rec, input.Recovery))
+                        throw new ApiError(401, "账号或恢复码无效");
                     Cloud.Logins[handle] = record with { Hash = hash };
                     Db.Security[uid] = new SecurityRecord { Public = rec.Public };
                     foreach (var (key, owner) in Db.Sessions)
@@ -146,7 +147,8 @@ internal sealed partial class ChatApp
                 }
                 else
                 {
-                    if (!exists || !EqualHash(record.Hash, hash)) throw new ApiError(401, "账号或密码错误");
+                    if (!exists || !EqualHash(record.Hash, hash) || Db.User(uid) is not { Blocked: false })
+                        throw new ApiError(401, "账号或密码错误");
                     var rec = Security(uid);
                     if (rec.Otp != "" && !rec.Verify(input.Code) && !ConsumeRecovery(rec, input.Code))
                         throw new ApiError(401, "请输入有效的动态验证码或恢复码");

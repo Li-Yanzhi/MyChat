@@ -43,11 +43,26 @@ dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
 
 运行 `scripts/test.sh`（Bash）验证服务端。`scripts/test.sh --ui` 还会运行 Playwright 测试，需安装 Chromium（`npx playwright install chromium`）或设置 `BROWSER_BIN`。CI 还会用切换前的 Go 服务端验证 SQLite 升级、写入和导出回读；本地可设置 `MYCHAT_LEGACY_BIN` 指向编译好的旧服务端来运行同一验证。npm lockfile 不固定软件源地址，使用环境中配置的 npm registry。
 
+## 源码布局
+
+| 目录 | 职责 |
+| --- | --- |
+| [clients/web](clients/web) | 网页。`src/shell` 是公共界面和启动逻辑，`src/features` 按功能归类，`src/platform` 是桌面桥接；`public` 存放 HTML、静态素材、Service Worker 和第三方发行文件。构建时保留 `/app.js`、`/style.css` 等既有 URL，`src` 下的脚本和样式应使用唯一文件名。 |
+| [clients/admin](clients/admin) | 独立的后台界面，与聊天客户端一起嵌入服务端。 |
+| [clients/desktop](clients/desktop) | macOS 和 Windows 原生壳、系统集成与更新，连接同一个站点，不各自维护一套网页。 |
+| [server](server) | 单个 ASP.NET Core 工程。`Host` 负责启动与 HTTP 入口，`Runtime` 保存共享状态和同步逻辑，`Features` 按产品功能组织，`Operations` 负责后台授权、用户管理与监控，`Persistence/Sqlite` 负责数据库、迁移和导出。 |
+| [tests](tests) | `api` 为服务端回归，`e2e` 为浏览器端到端测试，`desktop/macos` 为原生测试和夹具。 |
+| [deploy](deploy) / [scripts](scripts) | 部署配置与构建、验证、发布入口。 |
+
+新增 iOS 或 Android 客户端时，可在 `clients` 下独立组织，并使用现有 [HTTP/WebSocket 协议](API.md)。客户端功能目录不等于插件接口；需要第三方插件时，应先定义可用能力、权限和版本兼容规则。
+
+服务端目录是代码归属，不是独立进程或服务。当前 SQLite 和附件目录仍由单进程独占，长轮询版本、在线状态和媒体连接也保存在进程内。部署多实例前，应先明确数据与附件的共享方式、跨实例事件和连接路由；缓存不能替代数据库和写入一致性。
+
 ## 部署到自己的 Linux 服务器
 
 1. 将自己的域名解析到服务器，开放 TCP 80 和 443，安装 [Caddy](https://caddyserver.com/docs/install)。将下面两处 `chat.example.com` 换成你的域名。
 2. 在 Linux 上运行 `scripts/build-server.sh` 生成自包含的单文件服务端 `build/publish/mychat`。也可以在 Mac 上运行 `RID=linux-x64 scripts/build-server.sh` 交叉编译后上传二进制。ARM64 服务器请改用 `linux-arm64`。部署端不需要安装 .NET 或 Node.js。
-3. 以普通用户运行以下命令，保持服务运行。长期使用可参考 [systemd 示例](deploy/mychat.service)，将二进制安装到 `/usr/local/bin/mychat` 并修改示例中的域名。
+3. 以普通用户运行以下命令，保持服务运行。长期使用可参考 [systemd 示例](deploy/systemd/mychat.service)，将二进制安装到 `/usr/local/bin/mychat` 并修改示例中的域名。
 
 ```sh
 MYCHAT_HOST=chat.example.com ./build/publish/mychat -data "$HOME/mychat-data"
@@ -61,16 +76,32 @@ chat.example.com {
 }
 ```
 
-访问 `https://chat.example.com/healthz` 检查状态，再打开首页注册。`MYCHAT_HOST` 只填域名。服务只监听本机回环地址，默认端口为 8080，可用 `PORT` 修改。
+访问 `https://chat.example.com/healthz` 检查状态，再打开首页注册。`MYCHAT_HOST` 只填域名。服务默认只监听 `127.0.0.1`，默认端口为 8080，可用 `PORT` 修改。
 
-要使用 systemd，先停止手动运行的进程，编辑 `deploy/mychat.service` 中的域名，再执行以下命令。全新实例的数据存放在 `/var/lib/mychat`。
+要使用 systemd，先停止手动运行的进程，编辑 [mychat.service](deploy/systemd/mychat.service) 中的域名，再执行以下命令。全新实例的数据存放在 `/var/lib/mychat`。
 
 ```sh
 sudo install -m 755 build/publish/mychat /usr/local/bin/mychat
-sudo install -m 644 deploy/mychat.service /etc/systemd/system/mychat.service
+sudo install -m 644 deploy/systemd/mychat.service /etc/systemd/system/mychat.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now mychat
 ```
+
+### 容器与 Azure App Service
+
+当反向代理或启动探针通过容器网络访问服务时，在 App Service 的应用设置中添加 `MYCHAT_BIND_ALL=1`，或在启动服务的脚本中先执行 `export MYCHAT_BIND_ALL=1`。服务会监听 `0.0.0.0`；未设置或设为 `0` 时仍只监听回环地址。本机使用 Caddy 的部署不需要开启此设置。
+
+继续让 App Service 处理 HTTPS，保留原来的 `PORT`（未设置时为 8080）、`MYCHAT_HOST`、`MYCHAT_SNAPSHOT` 和 `-data` 参数。发布前从容器网络验证 `/healthz` 可达。不需要为监听地址变更迁移数据。
+
+## 管理后台
+
+后台默认关闭。启用时先注册并登录预定的管理员账号，随后在同一浏览器访问站点的 `/api/state`，复制响应中的 `me` 值（用户 ID，不是昵称或登录账号）。建议为管理员启用[两步验证](PRIVACY.md#两步验证)。
+
+将 `MYCHAT_ADMIN_USER_IDS` 设置为该 ID，多个管理员用逗号分隔，然后重启服务。手动启动时设置同名环境变量；systemd 部署可用 `sudo systemctl edit mychat`，在覆盖配置的 `[Service]` 下添加 `Environment="MYCHAT_ADMIN_USER_IDS=替换成实际用户ID"`，然后重启 `mychat`。误填账号名、未知 ID 或已停用的账号会使启动失败，清空配置后可恢复不带后台的运行方式。
+
+管理员登录聊天首页后访问同一站点的 `/admin/`。可搜索用户、启用或停用非管理员账号，也可撤销该用户的所有现有会话。停用不删除历史数据；启用后必须重新登录。成功的账号变更会写入服务日志。
+
+看板每 15 秒刷新，展示版本和运行时间、进程 CPU/内存、数据卷容量、HTTP 请求和 5xx、用户与会话、消息类型、已登记的附件数量和体积。指标只反映当前实例，不保存时序历史，不提供聊天正文、文件名或附件内容。生产环境请通过 HTTPS 访问；公开的 `/healthz` 仍只返回基本健康状态。接口与统计口径见 [管理 API](API.md#管理后台接口)。
 
 ## 可选桌面端
 
@@ -85,7 +116,7 @@ scripts/build-mac.sh
 (cd dist && shasum -a 256 *.exe *.zip *.dmg > SHA256SUMS)
 ```
 
-请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DesktopVersion`](server/Http.cs)、macOS 版本和两个 Windows 工程的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
+请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DesktopVersion`](server/Host/Http.cs)、[macOS 版本](clients/desktop/macos/Info.plist)和 [Windows 客户端](clients/desktop/windows/MyChat.csproj)及[安装器](clients/desktop/windows/setup/Setup.csproj)的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
 
 将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
 

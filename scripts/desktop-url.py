@@ -14,7 +14,7 @@ if sys.argv[1] == "mac":
     Path("build").mkdir(exist_ok=True)
     Path("build/ServerUrl.swift").write_text(f'let serverURL = "{url}"\n')
 elif sys.argv[1] == "windows":
-    Path("windows/ServerUrl.g.cs").write_text(
+    Path("clients", "desktop", "windows", "ServerUrl.g.cs").write_text(
         'internal static class ServerUrl { public const string Home = "' + url + '"; }\n')
 else:
     sys.exit("Expected mac or windows")

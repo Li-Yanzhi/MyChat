@@ -16,7 +16,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="All" />
     <Compile Remove="setup/**/*.cs" />
     <Reference Include="System.Net.Http" />
-    <EmbeddedResource Include="../build/update.modulus" LogicalName="update.modulus" />
+    <EmbeddedResource Include="../../../build/update.modulus" LogicalName="update.modulus" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>

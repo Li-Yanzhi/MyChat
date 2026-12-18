@@ -9,7 +9,7 @@
 ```sh
 npm ci
 dotnet build server/MyChat.csproj -c Release -o build -p:AssemblyName=cloud-local
-node --test tests/server.cjs
+node --test tests/api/server.cjs
 MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 ```
 
@@ -56,6 +56,23 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 | POST removePost | `{id}` | 仅能删除自己的动态 |
 
 文本、评论和动态内容每条至多 16,000 字。站点最多 500 个账号。建议在小范围内使用，完整快照和磁盘写入开销会随聊天记录增加。
+
+## 管理后台接口
+
+以下路由仅在 `MYCHAT_ADMIN_USER_IDS` 启用后开放，使用普通会话 Cookie 加服务端用户 ID 白名单鉴权。未启用返回 404，未登录返回 401，非管理员返回 403。管理写操作沿用 `X-MyChat-Client: 1` 和同源检查。
+
+| 请求 | 请求体或参数 | 返回值及行为 |
+| --- | --- | --- |
+| GET `/admin/` | 无 | 已授权的后台页面。 |
+| GET `/api/admin/status` | 无 | `status`（`ok` 或 `storage-write-stopped`）、`version` 和三个分组：`runtime`（进程与数据卷指标）、`traffic`（自本次启动以来的 HTTP 指标）、`application`（用户、会话、消息和附件汇总）。 |
+| GET `/api/admin/users` | 无 | 注册用户的 `id`、`handle`、`name`、`blocked`、`administrator`、`online` 和 `activeSessions`。不返回凭据、会话令牌或设备明细。 |
+| POST `/api/admin/users/action` | `{id,action}`；操作为 `disable`、`enable` 或 `signout` | 返回更新后的用户。停用同时撤销已有会话并禁止登录；启用不会恢复旧会话；强制退出不影响账号下次登录。未知用户返回 404，管理员账号受保护，返回 403。 |
+
+`storage-write-stopped` 表示服务仍在运行，但已停止数据库写入。快照写入失败时会进入此状态；应检查存储并重启服务。此字段不主动试写，也不改变公开的 `/healthz`。
+
+进程指标与应用计数最多缓存约 15 秒。进程 CPU 按两次采样间的使用时间和可用逻辑处理器数计算；磁盘容量取自数据目录实际所在文件系统，跟随目录链接。无法读取容量时省略 `diskTotalBytes` 和 `diskAvailableBytes`，不影响其他指标。HTTP 平均请求耗时不含 `/api/state`、`/api/relay`、`/api/meeting` 或已取消的请求；没有有效样本时不返回 `averageRequestMs`。近期在线按聊天活动计算，不等于持有会话。消息包括当前保留的撤回记录，撤回单列为 `revoked`。附件统计 SQLite 中登记的唯一文件与存储字节，不计临时上传或重复引用。
+
+参见 [本地管理接口示例](server/admin.http)。
 
 ## 重试和增量同步
 

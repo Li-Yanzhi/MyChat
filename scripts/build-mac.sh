@@ -3,6 +3,7 @@
 # Requires Apple Command Line Tools and the production cloud site for the smoke test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+client=clients/desktop/macos
 python3 scripts/desktop-url.py mac
 case "$*" in
   "") out=dist ;;
@@ -22,17 +23,17 @@ mkdir -p "$resources" "$macos" "$tmp/MyChat.iconset"
 
 echo "Building MyChat for macOS…"
 flags=(-target arm64-apple-macosx13.0 -module-cache-path "$PWD/build/mac-cache")
-if [[ "$*" == --smoke ]]; then flags+=(-D SMOKE_TEST mac/SmokeTest.swift); fi
+if [[ "$*" == --smoke ]]; then flags+=(-D SMOKE_TEST tests/desktop/macos/SmokeTest.swift); fi
 swiftc "${flags[@]}" -O -whole-module-optimization \
-  build/ServerUrl.swift mac/Updater.swift mac/Desktop.swift mac/Browser.swift mac/Menus.swift -o "$macos/MyChat"
-plutil -lint mac/Info.plist
+  build/ServerUrl.swift "$client/Updater.swift" "$client/Desktop.swift" "$client/Browser.swift" "$client/Menus.swift" -o "$macos/MyChat"
+plutil -lint "$client/Info.plist"
 python3 scripts/update-sign.py mac
 cp build/update.der "$resources/"
-cp mac/Info.plist "$app/Contents/"
+cp "$client/Info.plist" "$app/Contents/"
 if [[ "$*" == --smoke ]]; then
   plutil -replace CFBundleIdentifier -string local.mychat.desktop.smoke "$app/Contents/Info.plist"
 else
-  swiftc "${flags[@]}" mac/MakeIcon.swift -o "$tmp/MakeIcon"
+  swiftc "${flags[@]}" "$client/MakeIcon.swift" -o "$tmp/MakeIcon"
   "$tmp/MakeIcon" "$tmp/MyChat.iconset"
   iconutil -c icns -o "$resources/MyChat.icns" "$tmp/MyChat.iconset"
 fi
@@ -48,7 +49,7 @@ echo "Packaging installer and ZIP…"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$tmp/$name.zip"
 unzip -tq "$tmp/$name.zip"
 ln -s /Applications "$image/Applications"
-cp mac/快速上手.txt "$image/快速上手.txt"
+cp "$client/快速上手.txt" "$image/快速上手.txt"
 hdiutil create -quiet -fs HFS+ -format UDZO -volname MyChat -srcfolder "$image" "$tmp/$name.dmg"
 hdiutil verify -quiet "$tmp/$name.dmg"
 
@@ -57,7 +58,7 @@ if [[ -e "$out/MyChat.app" ]]; then mv "$out/MyChat.app" "$tmp/previous.app"; fi
 mv "$app" "$out/MyChat.app"
 mv "$tmp/$name.dmg" "$tmp/$name.zip" "$out/"
 if [[ "$out" == dist ]]; then
-  python3 scripts/update-sign.py sign "$(plutil -extract CFBundleShortVersionString raw mac/Info.plist)" "$name.zip"
+  python3 scripts/update-sign.py sign "$(plutil -extract CFBundleShortVersionString raw "$client/Info.plist")" "$name.zip"
 fi
 echo "Created $out/MyChat.app"
 (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

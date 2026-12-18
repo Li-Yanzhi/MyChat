@@ -48,6 +48,12 @@ try
     var rawPort = Environment.GetEnvironmentVariable("PORT");
     if (!int.TryParse(string.IsNullOrEmpty(rawPort) ? "8080" : rawPort, out int port) || port is < 1 or > 65535)
         throw new InvalidDataException("PORT 端口无效");
+    var bindAddress = Environment.GetEnvironmentVariable("MYCHAT_BIND_ALL") switch
+    {
+        null or "" or "0" => IPAddress.Loopback,
+        "1" => IPAddress.Any,
+        _ => throw new InvalidDataException("MYCHAT_BIND_ALL 只能设置为 0 或 1")
+    };
     var host = Environment.GetEnvironmentVariable("MYCHAT_HOST");
     bool dev = string.IsNullOrEmpty(host);
     if (dev) host = $"127.0.0.1:{port}";
@@ -56,9 +62,10 @@ try
 
     var builder = WebApplication.CreateSlimBuilder();
     builder.Logging.SetMinimumLevel(LogLevel.Warning);
+    builder.Logging.AddFilter("MyChat.Operations", LogLevel.Information);
     builder.WebHost.ConfigureKestrel(k =>
     {
-        k.Listen(IPAddress.Loopback, port);
+        k.Listen(bindAddress, port);
         k.AddServerHeader = false;
         k.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
         k.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(1);
@@ -66,12 +73,12 @@ try
     });
     builder.Services.AddHostedService<ChatApp>(services => services.GetRequiredService<ChatApp>());
     builder.Services.AddSingleton(services => new ChatApp(storage, dir, host!, dev,
-        services.GetRequiredService<ILogger<ChatApp>>()));
+        services.GetRequiredService<ILoggerFactory>()));
     await using var app = builder.Build();
     var chat = app.Services.GetRequiredService<ChatApp>();
     app.UseWebSockets();
     app.Run(chat.HandleAsync);
-    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine($"MyChat ready {host} 127.0.0.1:{port}"));
+    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine($"MyChat ready {host} {bindAddress}:{port}"));
     await app.RunAsync();
     return 0;
 }

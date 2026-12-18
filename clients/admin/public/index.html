@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyChat 管理后台</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script defer src="/admin/admin.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">MYCHAT · 单实例运维</p>
+        <h1>管理后台</h1>
+      </div>
+      <a href="/">返回聊天</a>
+    </header>
+    <div class="toolbar">
+      <p id="refresh-status" role="status">正在加载…</p>
+      <button id="refresh" type="button">立即刷新</button>
+    </div>
+    <p id="error" role="alert" hidden></p>
+
+    <section aria-labelledby="service-heading">
+      <h2 id="service-heading">服务与运行状态</h2>
+      <dl id="service" class="cards"></dl>
+      <p class="note">CPU 和内存为 MyChat 进程指标；磁盘为数据目录实际所在卷。HTTP 平均耗时不含状态轮询和媒体连接。若数据库写入已停止，请检查存储后重启服务。</p>
+    </section>
+
+    <section aria-labelledby="application-heading">
+      <h2 id="application-heading">应用指标</h2>
+      <dl id="application" class="cards"></dl>
+      <div class="breakdowns">
+        <table>
+          <caption>消息按类型</caption>
+          <thead><tr><th scope="col">类型</th><th scope="col">记录数</th></tr></thead>
+          <tbody id="messages"></tbody>
+        </table>
+        <table>
+          <caption>附件按类型</caption>
+          <thead><tr><th scope="col">类型</th><th scope="col">文件数</th><th scope="col">体积</th></tr></thead>
+          <tbody id="attachments"></tbody>
+        </table>
+      </div>
+      <p class="note">统计当前保留的消息和已登记的附件，同一文件被多次引用只计算一次存储体积。</p>
+    </section>
+
+    <section aria-labelledby="users-heading">
+      <h2 id="users-heading">用户管理</h2>
+      <div class="toolbar">
+        <label for="search">按账号、昵称或用户 ID 搜索</label>
+        <input id="search" type="search" autocomplete="off">
+      </div>
+      <p id="action-status" role="status"></p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="用户列表">
+        <table>
+          <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">状态</th><th scope="col">有效会话</th><th scope="col">操作</th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

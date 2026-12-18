@@ -75,6 +75,7 @@ internal sealed class Storage : IDisposable
 
     internal Database Db { get; private set; } = new();
     internal Dictionary<string, long> Modified { get; } = [];
+    internal bool WritesStopped => connection.State != System.Data.ConnectionState.Open;
 
     internal Storage(string dir, bool maintenance)
     {
@@ -310,7 +311,7 @@ internal sealed class Storage : IDisposable
 
     private void Commit(long version)
     {
-        if (connection.State != System.Data.ConnectionState.Open)
+        if (WritesStopped)
             throw new IOException("数据库已停止写入");
         using var tx = connection.BeginTransaction();
         foreach (var (id, f) in Db.Files)

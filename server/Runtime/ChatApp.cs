@@ -50,9 +50,10 @@ internal sealed partial class ChatApp : BackgroundService
     private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, DateTimeOffset> LastSeen = [];
 
-    internal ChatApp(Storage storage, string dir, string host, bool dev, ILogger<ChatApp> logger)
+    internal ChatApp(Storage storage, string dir, string host, bool dev, ILoggerFactory loggerFactory)
     {
-        (disk, DataDir, this.host, this.dev, log) = (storage, dir, host, dev, logger);
+        (disk, DataDir, this.host, this.dev) = (storage, dir, host, dev);
+        log = loggerFactory.CreateLogger<ChatApp>();
         if (Db.Cloud == null)
         {
             if (Db.Users.Count != 1 || Db.Chats.Count != 1 || Db.Chats[0].Messages.Count != 0 ||
@@ -61,6 +62,9 @@ internal sealed partial class ChatApp : BackgroundService
             Db.Cloud = new Accounts();
             Save();
         }
+        adminUsers = ReadAdminUsers(Environment.GetEnvironmentVariable("MYCHAT_ADMIN_USER_IDS"));
+        audit = loggerFactory.CreateLogger("MyChat.Operations");
+        if (adminUsers.Count != 0) operations = new(log);
     }
 
     private static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
