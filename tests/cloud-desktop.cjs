@@ -6,7 +6,8 @@ const {strict:assert}=require('node:assert');
 const fs=require('node:fs'),crypto=require('node:crypto');
 const url='http://127.0.0.1:18767/';
 const dir=fs.mkdtempSync('build/desktop-cloud-');
-const server=spawn('./build/cloud-local',['-data',dir],{env:{...process.env,PORT:'18767',MYCHAT_DOWNLOADS:'dist'},stdio:['ignore','pipe','inherit']});
+const downloads=require('./downloads.cjs')(dir);
+const server=spawn('./build/cloud-local',['-data',dir],{env:{...process.env,PORT:'18767',MYCHAT_DOWNLOADS:downloads},stdio:['ignore','pipe','inherit']});
 const errors=[];
 let browser;
 async function main(){
@@ -52,7 +53,7 @@ async function main(){
       await button.waitFor();
       const download=p.waitForEvent('download');
       await button.click();const d=await download;
-      assert.deepEqual(fs.readFileSync(await d.path()),fs.readFileSync('dist/'+file));
+      assert.deepEqual(fs.readFileSync(await d.path()),fs.readFileSync(downloads+'/'+file));
     }else{
       assert.equal(await p.locator('#updatePrompt').count(),0);
       await p.route('**/api/version',r=>r.fulfill({json:{server:'1.10.0'}}));

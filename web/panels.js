@@ -113,8 +113,8 @@ function openDrawer(type){
     $('#historyDate').onchange=$('#historyFrom').onchange=$('#historyInput').oninput=filterHistory;filterHistory();$('#historyInput').focus();return;
   }
   $drawer.innerHTML=top+`<div class="scroll settingsList"><div class="members">${c.members.map(id=>`<button data-do="person" data-id="${e(id)}">${avatar(id,40)}<small class="label">${e(display(id))}</small></button>`).join('')}
-    ${!self(c)&&(!isGroup(c)||c.leader===db.me)?`<button data-do="extend" title="添加成员"><i>${icon('plus',22)}</i><small>添加</small></button>`:''}</div>
-    ${isGroup(c)?groupOptions(c):!self(c)?line('alias','设置备注','',others(c)[0]):''}
+    ${!isSelfChat(c)&&(!isGroup(c)||c.leader===db.me)?`<button data-do="extend" title="添加成员"><i>${icon('plus',22)}</i><small>添加</small></button>`:''}</div>
+    ${isGroup(c)?groupOptions(c):!isSelfChat(c)?line('alias','设置备注','',others(c)[0]):''}
     ${line('history','查找聊天记录')}
     ${toggle('pin','置顶聊天',p.pin[c.id],c.id)}
     ${toggle('mute','消息免打扰',p.mute[c.id],c.id)}

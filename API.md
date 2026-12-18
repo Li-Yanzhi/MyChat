@@ -4,11 +4,12 @@
 
 ## 开发验证
 
-使用 Go 1.24 或更新版本。开发环境不设置 `MYCHAT_HOST` 时，服务仅在回环地址监听，仍然需要注册和登录。不要指向历史聊天资料目录。
+使用 .NET 10 SDK 和 Node.js 22.13+（含 npm）。开发环境不设置 `MYCHAT_HOST` 时，服务仅在回环地址监听，仍然需要注册和登录。不要指向历史聊天资料目录。
 
 ```sh
-mkdir -p build
-CGO_ENABLED=0 go build -o build/cloud-local .
+npm ci
+dotnet build server/MyChat.csproj -c Release -o build -p:AssemblyName=cloud-local
+node --test tests/server.cjs
 MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 ```
 

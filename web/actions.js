@@ -7,7 +7,7 @@ const actionMap={
   clearSearch(){clearSearch();renderList();if(view==='favorites')renderStars();$search.focus()},
   add(id,el){pop(el,[['addFriend','添加好友','userplus'],['myQR','我的二维码','qr'],['scanQR','扫一扫','camera'],['new','发起聊天','chat'],['assistant','文件传输助手','transfer']])},
   menu(id,el){pop(el,[['profile','个人信息','contacts'],['wallet','积分钱包','wallet'],['assistant','文件传输助手','transfer'],'-',['settings','设置','settings'],['about','关于 MyChat','chat'],!document.body.dataset.webOnly&&['downloads','下载客户端','download'],['logout','退出登录','left']])},
-  assistant(){openChat(db.chats.find(self).id)},
+  assistant(){openChat(db.chats.find(isSelfChat).id)},
   settings,profile,about,avatar:avatarSelect,
   customAvatar(){pick("image/*",false,files=>cropAvatar(files[0]))},
   set(id,el){p[id]=el.dataset.value||!p[id];applyTheme();save(0);render();settings()},

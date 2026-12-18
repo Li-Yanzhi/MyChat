@@ -2,6 +2,8 @@
 /dist/
 .DS_Store
 /node_modules/
+/server/bin/
+/server/obj/
 
 /windows/**/bin/
 /windows/**/obj/
@@ -22,3 +24,5 @@ prefs-*.json
 *.db-journal
 /mychat-data/
 /legacy-export/
+.vs/
+*.user

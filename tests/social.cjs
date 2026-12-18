@@ -101,7 +101,7 @@ async function main(){
   const context=async (p,op)=>{await p.locator('.message .bubble').last().click({button:'right'});await menu(p,op)};
   await context(a,'batch');await a.locator('.batchList input').first().check();await ok(a);
   await a.locator('#modal [data-target]').filter({hasText:'文件传输助手'}).click();await ok(a);
-  await a.waitForFunction(()=>db.chats.find(self).messages.length===2);
+  await a.waitForFunction(()=>db.chats.find(isSelfChat).messages.length===2);
   await context(a,'react');await a.click('.faceBar [data-face="👍"]');
   await b.click('.reactions [data-face="👍"]');await a.locator('.reactions').filter({hasText:'👍 2'}).waitFor();
   console.log('PASS mention reminder, ordered batch forwarding and live reactions');

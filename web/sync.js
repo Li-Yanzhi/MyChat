@@ -109,7 +109,7 @@ function scheduleAck(){
     ackTimer=null;
     const acks=[];
     for(const c of db.chats){
-      if(self(c)||!c.messages.length)continue;
+      if(isSelfChat(c)||!c.messages.length)continue;
       const old=c.receipts?.[db.me],delivered=c.messages.length;
       const read=c.messages.findLastIndex(m=>m.at<=(p.seen[c.id]||0))+1;
       if(!old||old.delivered<delivered||old.read<read)acks.push({chat:c.id,delivered,read});
@@ -120,7 +120,7 @@ function scheduleAck(){
   },350);
 }
 function receiptLabel(c,m,n){
-  if(self(c))return '';
+  if(isSelfChat(c))return '';
   const ids=others(c),read=ids.filter(id=>c.receipts?.[id]?.read>=n),delivered=ids.filter(id=>c.receipts?.[id]?.delivered>=n);
   const status=isGroup(c)?read.length+' 人已读 · '+delivered.length+' 人送达':read.length?'已读':delivered.length?'已送达':'已发送';
   return `<button class="receipt" data-do="receipt" data-id="${e(m.id)}">${status}</button>`;
