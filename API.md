@@ -1,6 +1,6 @@
 # MyChat 云端接口
 
-网页、Mac 和 Windows 连接同一个 HTTPS 站点。账号和聊天数据保存在服务端。账号通过会话 Cookie 验证，服务端只保存会话令牌摘要。所有 POST 都需要请求头 `X-MyChat-Client: 1`，默认使用 JSON。除登录、注册、会话状态、版本和注销外，所有下列操作都要求有效登录。文件下载同样使用会话 Cookie。未登录返回 HTTP 401。
+网页、Mac 和 Windows 连接同一个 HTTPS 站点。账号和聊天数据保存在服务端。账号通过会话 Cookie 验证，服务端只保存会话令牌摘要。所有 POST 都需要请求头 `X-MyChat-Client: 1`，默认使用 JSON。除登录、注册、恢复、会话状态、站点信息、版本和注销外，所有下列操作都要求有效登录。文件下载同样使用会话 Cookie。未登录返回 HTTP 401。维护期间非管理员的业务请求返回 503。
 
 ## 开发验证
 
@@ -13,13 +13,14 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 
 ## HTTP 接口
 
-路径前缀为 `/api/`。时间戳为 Unix 毫秒，ID 为字符串。失败时返回非 2xx 状态和 `{"error":"中文说明"}`。
+路径前缀为 `/api/`。时间戳为 Unix 毫秒，ID 为字符串。失败时返回非 2xx 状态和 `{"error":"中文说明"}`。参见 [消息与文件接口示例](server/messaging.http)。
 
 | 请求 | 请求体或参数 | 返回值及行为 |
 | --- | --- | --- |
 | GET version | 无 | `{server,macOS,windows}`。客户端用三段数字分别比较已加载的网页与当前平台安装版本。1.6.0 起客户端自动获取 /downloads/ 下对应的 MyChat-macOS-arm64.zip 或 MyChat-Setup-x64.exe，以及同名追加 .sig 的签名文件 |
 | GET session | 无 | `{loggedIn}` |
-| POST register | `{handle,password,name?}` | 注册并建立登录会话 |
+| GET site | 无 | 公开的 `{registrationEnabled,inviteRequired,maintenance,announcement}` |
+| POST register | `{handle,password,name?,inviteCode?}` | 注册并建立登录会话。开启邀请注册时必须传入有效邀请码，不能绕过关闭注册 |
 | POST login | `{handle,password}` | 建立登录会话 |
 | POST logout | `{}` | 作废当前会话 |
 | POST devices | `{}` | 返回本账号未过期的 `items[]`，包括设备名称、创建时间、过期时间、本机会话标记和管理 ID |
@@ -39,15 +40,23 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 | POST group | `{chat,kind,id?,text?}` | 群主操作 `notice`、`transfer`、`remove`、`dissolve` 或普通成员 `leave` |
 | POST groupCode | `{chat,kind?}` | 群主读取或创建 7 天群邀请，`reset` 重置，`revoke` 停用 |
 | POST previewCode / joinCode | `{id}` | 凭邀请密钥预览群资料或确认加入。群邀请密钥不出现在消息快照中 |
-| POST forwardBatch | `{chat,id,ids}` | 从源会话 chat 向目标会话 id 按原序转发 ids 指向的最多 30 条普通消息，整批成功或失败 |
+| POST forwardBatch | `{chat,id,ids,merge?}` | 从源会话 chat 向目标会话 id 按原序转发最多 30 条普通消息。`merge:true` 生成一条 `bundle`，含昵称、时间、内容及附件引用。返回 `{count}`（写入目标的消息数） |
 | POST react | `{chat,id,text}` | 设置或切换表情回应 |
 | POST poll | `{chat,text,options}` | 群内实名单选，主题 1 至 100 字、2 至 8 个不同选项，每项 1 至 60 字 |
 | POST vote | `{chat,id,amount}` | 选项编号从 1 开始，每人 1 票 |
 | POST closePoll | `{chat,id}` | 群主或发起人关闭投票 |
-| POST send | `{chat,text?,kind?,file?,reply?,actor?,id?}` | 返回 `{id}`。消息可包含附件 ID 和同一会话中的被引用消息 ID |
+| POST send | `{chat,text?,kind?,file?,reply?,alsoReply?,actor?,id?}` | 返回 `{id}`。引用时 `reply` 是第一条原消息 ID，`alsoReply` 为可选的其余 ID 数组（最多 29 条）。所有引用必须互不重复、属于同一会话且未撤回、未过期、非加密。重试时引用及顺序须不变 |
 | POST revoke | `{chat,id}` | 仅能撤回自己的普通消息，不含交易和投票 |
+| POST editMessage | `{chat,id,text,revision}` | 仅本人普通文字。revision 为编辑前的编辑次数，初始 0，冲突返回 409，最多编辑 20 次 |
+| POST schedule / remind | `{chat,due,text}` / `{chat,due,id}` | 定时文字 / 提醒查看原消息。due 为未来一年内的 Unix 毫秒；每账号最多 100 个任务，返回任务 `{id}` |
+| POST cancelTask | `{id}` | 取消本人的任务或清除已到期的提醒 |
+| POST retention | `{chat,seconds}` | 本人在该会话新发消息的保留时间，10–31536000 秒；0 表示永久 |
+| POST meme | `{actor,file,enabled}` | 将本人上传的图片加入或移出本账号的共享图库 |
 | POST upload | multipart/form-data，首个字段为 `file` | 单文件最多 10 MiB，返回 `{id,name,size,kind}` |
-| GET file/&lt;id&gt; | 可选 `?download=1` | 上传者、消息接收者及有权限查看关联公开资料或动态的用户可读。支持 Range 与 HEAD |
+| GET files | 无 | `{files,used,quota,reclaimable}`，列出本人上传或可见消息中的附件；容量单位为字节 |
+| GET file/&lt;id&gt; | 可选 `?download=1` 或 `?preview=1` | 上传者、消息接收者及有权限查看关联公开资料或动态的用户可读。常规下载支持 Range 与 HEAD；预览返回 PDF 或 DOCX、XLSX、PPTX 的 `{text}` |
+| POST fileBatch | `{ids}` | 按选择顺序打包为 ZIP，1 至 100 个不同文件，合计最多 100 MiB |
+| POST fileCleanup | `{ids}` | 永久删除本人未被引用的附件，1 至 100 个不同文件；仍在使用返回 409，否则返回 `{freed}` |
 | POST post | `{text,files}` | 发布动态，最多 9 个图片 ID，返回 `{id}` |
 | POST like | `{id}` | 切换点赞状态 |
 | POST comment | `{id,text}` | 添加评论 |
@@ -57,12 +66,19 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 
 ## 管理后台接口
 
-以下路由仅在 `MYCHAT_ADMIN_USER_IDS` 启用后开放，使用普通会话 Cookie 加服务端用户 ID 白名单鉴权。未启用返回 404，未登录返回 401，非管理员返回 403。管理写操作沿用 `X-MyChat-Client: 1` 和同源检查。
+以下路由仅在 `MYCHAT_ADMIN_USER_IDS` 启用后开放，使用普通会话 Cookie 和服务端角色授权。未启用返回 404，未登录返回 401，无权限返回 403。管理写操作沿用 `X-MyChat-Client: 1` 和同源检查。环境变量中的 `admin` 拥有全部权限；`monitor` 仅读状态和历史；`moderator` 还可读用户列表、配额和角色并管理普通账号。管理时间字段使用 ISO 8601。
 
 | 请求 | 请求体或参数 | 返回值及行为 |
 | --- | --- | --- |
 | GET `/admin/` | 无 | 已授权的后台页面。 |
-| GET `/api/admin/status` | 无 | `status`（`ok` 或 `storage-write-stopped`）、`version` 和三个分组：`runtime`（进程与数据卷指标）、`traffic`（自本次启动以来的 HTTP 指标）、`application`（用户、会话、消息和附件汇总）。 |
+| GET `/api/admin/status` | 无 | `status`（`ok`、`maintenance` 或 `storage-write-stopped`）、`version`、`role`、`alerts`、`runtime`、`traffic` 和 `application`。 |
+| GET `/api/admin/history` | 无 | 每分钟采样，最近 24 小时的 CPU、内存、磁盘、请求、异常数和告警 |
+| GET、POST `/api/admin/settings` | 读取或部分更新 | `registrationEnabled`、`inviteRequired`、`maintenance`、`announcement`、`defaultQuotaBytes`、`cpuAlertPercent`、`diskFreeAlertPercent` |
+| GET `/api/admin/access` | 无 | 用户 ID、角色、存储用量、有效配额、是否继承默认值 |
+| POST `/api/admin/users/access` | `{id,role?,quotaBytes?,inheritQuota?}` | `user`、`moderator` 或 `monitor`；0 不限制个人字节数，`inheritQuota:true` 恢复默认配额 |
+| GET、POST `/api/admin/invitations` | 列出或传 `{uses,hours}` 创建 | 使用次数 1–500，有效时间 1–720 小时；仅创建时返回明文 `code` |
+| POST `/api/admin/invitations/revoke` | `{id}` | 撤销指定邀请码 |
+| GET `/api/admin/audit` | 无 | 最近 500 条管理事件，按时间倒序 |
 | GET `/api/admin/users` | 无 | 注册用户的 `id`、`handle`、`name`、`blocked`、`administrator`、`online` 和 `activeSessions`。不返回凭据、会话令牌或设备明细。 |
 | POST `/api/admin/users/action` | `{id,action}`；操作为 `disable`、`enable` 或 `signout` | 返回更新后的用户。停用同时撤销已有会话并禁止登录；启用不会恢复旧会话；强制退出不影响账号下次登录。未知用户返回 404，管理员账号受保护，返回 403。 |
 
@@ -83,7 +99,8 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 - `version` 是服务版本计数，`me` 是当前账号 ID。
 - `users[]` 包含 `{id,name,handle,avatar,bio?,gender?,region?,online,callable}`。连续 45 秒以上没有有效请求的用户会被标记为离线。只有在线且声明支持通话的用户才会显示为可呼叫。
 - `chats[]` 包含 `{id,name,members,messages,leader?,notice?}`。存在 leader 的会话为群聊。其余会话成员数量为 1 表示文件传输助手，为 2 表示单聊。
-- `messages[]` 包含 `{id,from,at,text,kind,file?,name?,size?,reply?,revoked?,mentions?,reactions?,poll?}`，类型为 `text`、`image`、`voice`、`video`、`file`、`poll` 或 `points`。群内文本按 @账号 提取提醒成员 ID，回应和实名投票按用户 ID 索引。
+- `messages[]` 包含 `{id,from,at,text,kind,file?,name?,size?,reply?,alsoReply?,revoked?,mentions?,reactions?,poll?,revisions?,bundle?,expiresAt?,expired?}`，类型为 `text`、`image`、`voice`、`video`、`file`、`poll`、`points`、`sealed` 或 `bundle`。`revisions[]` 记录编辑时间和替换前的文字；到期后只保留带 `expired` 和 `revoked` 的占位记录。群内文本按 @账号 提取提醒成员 ID，回应和实名投票按用户 ID 索引。
+- `messageTasks[]`、`retention`（按会话 ID）和 `memeFiles[]`（图片 ID、文件名）仅属于当前账号。提醒任务的 `reminder` 为消息 ID；定时发送的 `reminder` 为空字符串。成功投递即移除，账号或会话失效时保留 `error`。
 - `posts[]` 包含 `{id,from,at,text,files,likes,comments}`。评论字段为 `{from,at,text}`，点赞列表保存账号 ID。
 - `prefs` 仅返回当前用户的偏好。
 - `signals[]` 是发给当前用户的最近 64 条通话信令，每条保留至多 60 秒，包含 `{from,call,type,data,seq}`。服务端从会话凭据确认发送人。读取不会移除信令，客户端按递增的 `seq` 去重，初次加载时跳过已有信令。

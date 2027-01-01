@@ -165,7 +165,7 @@ actionMap.backup=()=>{
     const bundle={v:1,owner:db.me,origin:location.origin,identity:localStorage.getItem(vaultKey()),chats:db.chats.map(c=>({id:c.id,name:chatName(c),messages:c.messages})),files:[]};
     const chunks=[];let size=0;
     if($('#backupFiles').checked){
-      const ids=new Set(bundle.chats.flatMap(c=>c.messages.map(m=>m.file).filter(Boolean)));
+      const ids=new Set(bundle.chats.flatMap(c=>c.messages.flatMap(m=>(m.bundle||[m]).map(item=>item.file)).filter(Boolean)));
       for(const id of ids){
         const res=await fetch('/api/file/'+encodeURIComponent(id));
         if(!res.ok)throw new Error('存在无法读取的附件，请检查权限或取消包含附件');
@@ -194,7 +194,8 @@ actionMap.restore=()=>{
     return ()=>{
       const files=new Map();let offset=n+1;
       for(const f of b.files){files.set(f.id,data.subarray(offset,offset+f.size));offset+=f.size}
-      modal('备份记录 · '+b.chats.length+' 个会话',b.chats.map(c=>`<details><summary>${e(c.name)} · ${c.messages.length}</summary>${c.messages.map(m=>`<p>${e(time(m.at))} · ${e(display(m.from))}　${e(preview(m))} ${files.has(m.file)?`<button class="link" data-export="${e(m.file)}" data-name="${e(m.name||'message.pgp')}">保存附件</button>`:''}</p>`).join('')}</details>`).join(''));
+      const row=(m,author)=>`<p>${e(time(m.at))} · ${e(author)}　${e(preview(m))} ${files.has(m.file)?`<button class="link" data-export="${e(m.file)}" data-name="${e(m.name||'message.pgp')}">保存附件</button>`:''}</p>`;
+      modal('备份记录 · '+b.chats.length+' 个会话',b.chats.map(c=>`<details><summary>${e(c.name)} · ${c.messages.length}</summary>${c.messages.map(m=>row(m,display(m.from))+(m.bundle||[]).map(item=>row(item,item.from)).join('')).join('')}</details>`).join(''));
       for(const el of all('[data-export]'))el.onclick=()=>downloadURL(URL.createObjectURL(new Blob([files.get(el.dataset.export)])),el.dataset.name,true);
     };
   });

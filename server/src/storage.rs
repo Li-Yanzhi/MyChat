@@ -283,6 +283,9 @@ impl Storage {
             }
         }
         ensure!(retained == self.rows.len(), "消息顺序冲突");
+        for id in self.files.keys().filter(|id| !files.contains_key(*id)) {
+            tx.execute("DELETE FROM attachments WHERE id=?", [id])?;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO app_state(id,document) VALUES(1,?)",
             [serde_json::to_vec(&document)?],
@@ -301,6 +304,7 @@ impl Storage {
             self.modified.insert(id.clone(), version);
             self.rows.insert(id, row);
         }
+        self.files.retain(|id, _| files.contains_key(id));
         for (id, file) in files {
             if !self.files.contains_key(id) {
                 self.files.insert(id.clone(), file.clone());
@@ -399,6 +403,8 @@ const OPTIONAL_MAPS: &[&str] = &[
     "greetings",
     "groupLinks",
     "pointOrders",
+    "memeFiles",
+    "retention",
 ];
 
 fn defaults(value: &mut Value, template: &Value) -> Result<()> {
@@ -435,12 +441,30 @@ fn normalize(mut db: Value) -> Result<Value> {
             && db["users"].is_array(),
         "无法识别聊天数据格式"
     );
-    defaults(&mut db, &json!({"chats":[], "posts":[]}))?;
+    defaults(&mut db, &json!({"chats":[], "posts":[], "messageTasks":[]}))?;
     for &key in OPTIONAL_MAPS {
         if db[key].is_null() {
             db[key] = json!({});
         }
         ensure!(db[key].is_object(), "无法识别聊天数据格式");
+    }
+    for files in db["memeFiles"].as_object().unwrap().values() {
+        ensure!(
+            files.is_array() && arr(files).iter().all(Value::is_string),
+            "图库数据损坏"
+        );
+    }
+    for rules in db["retention"].as_object().unwrap().values() {
+        ensure!(rules.is_object(), "消息保留设置损坏");
+    }
+    for task in arr(&db["messageTasks"]) {
+        ensure!(
+            ["id", "owner", "chat", "text", "reminder"]
+                .iter()
+                .all(|k| task[*k].is_string())
+                && task["due"].is_i64(),
+            "消息任务记录损坏"
+        );
     }
     let profile = json!({"id":"","name":"","handle":"","avatar":"","bio":"","region":"","gender":"",
         "online":false,"callable":false,"blocked":false});
@@ -593,6 +617,7 @@ fn snapshot_document(db: &Value) -> Value {
         omit(order, &["eligible", "claims", "closed", "closedAt"]);
     }
     omit(&mut doc, OPTIONAL_MAPS);
+    omit(&mut doc, &["messageTasks"]);
     for field in ["cloud", "vapid"] {
         if doc[field].is_null() {
             doc.as_object_mut().unwrap().shift_remove(field);

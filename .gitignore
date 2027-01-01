@@ -20,6 +20,8 @@ chat.json
 prefs-*.json
 
 # Generated files left by builds from the previous directory layout.
+/server/bin/
+/server/obj/
 /windows/**/bin/
 /windows/**/obj/
 /windows/MyChat.ico

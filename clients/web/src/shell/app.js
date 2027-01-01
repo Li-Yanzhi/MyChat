@@ -10,7 +10,7 @@ function host(action,fields={}){native?.postMessage({action,...fields})}
 const small=()=>window.matchMedia('(max-width: 720px)').matches;
 const $body=$('#body'),$list=$('#list'),$compose=$('#compose'),$search=$('#search');
 const $pop=$('#pop'),$modal=$('#modal'),$drawer=$('#drawer');
-let db,p,view='chats',selected='',contact='',category='全部收藏',reply='',drawer='',sending=false;
+let db,p,view='chats',selected='',contact='',category='全部收藏',quoteIds=[],drawer='',sending=false;
 let toastTimer,saveTimer,lastSave=Promise.resolve(),rendered='',online=true;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function toast(s,ms=2300){
@@ -46,6 +46,7 @@ function setup(state){
   db=state;
   p={theme:'system',notify:false,sendKey:'enter',side:267,height:172,first:Date.now(),seen:{},pin:{},mute:{},hide:{},del:{},clear:{},draft:{},aliases:{},tags:{},stars:[],...state.prefs};
   delete p.demo;delete p.samples;
+  p.chatGroups??={};p.appearance??={};
   prefsBase=structuredClone(p);prefsTag=state.prefsTag;
   applyTheme();
   const first=chats().find(c=>!isSelfChat(c))||chats()[0];
@@ -53,6 +54,7 @@ function setup(state){
   $('#start').hidden=true;$('#app').hidden=false;
   mergeRead();markSeen();
   render(true);save();startSync();
+  syncTaskAlerts();
   window.handleSignals?.(state.signals||[],true);
   poll();
   openInvite();
@@ -62,6 +64,7 @@ function applyTheme(){
   document.documentElement.style.setProperty('--side',p.side+'px');
   document.documentElement.style.setProperty('--editor',p.height+'px');
   document.documentElement.classList.toggle('large',!!p.large);
+  applyAppearance();
 }
 const people=()=>db.users;
 const user=id=>people().find(u=>u.id===id)||{id,name:'联系人',avatar:'a1'};
@@ -75,7 +78,7 @@ const others=c=>c.members.filter(id=>id!==db.me);
 const chatName=c=>isSelfChat(c)?'文件传输助手':c.name||others(c).map(display).join('、')||'群聊';
 const messages=c=>c.messages.filter(m=>m.at>(p.clear[c.id]||0)&&!p.del[m.id]);
 const last=c=>messages(c).at(-1);
-const preview=m=>!m?'':m.revoked?'撤回了一条消息':m.kind==='sealed'?'[加密消息]':m.poll?'[投票] '+m.text:m.kind==='points'?pointPreview(m):m.kind==='text'?m.text:({image:'[图片]',file:'[文件] '+m.name,video:'[视频]',voice:'[语音]'})[m.kind]||'[文件]';
+const preview=m=>!m?'':m.expired?'消息已过期':m.revoked?'撤回了一条消息':m.kind==='sealed'?'[加密消息]':m.poll?'[投票] '+m.text:m.kind==='points'?pointPreview(m):m.kind==='text'||m.bundle?m.text:({image:'[图片]',file:'[文件] '+m.name,video:'[视频]',voice:'[语音]'})[m.kind]||'[文件]';
 const mentioned=m=>m.mentions?.includes(db.me);
 const unread=c=>messages(c).filter(m=>m.from!==db.me&&m.at>(p.seen[c.id]||0)&&!m.revoked).length;
 const active=()=>view==='chats'&&(!small()||document.body.classList.contains('detail'));
@@ -114,6 +117,8 @@ function applyUpdate(state){
   }
   if(!current()){closeDrawer();closeModal();selected=chats()[0]?.id;}
   markSeen();render(false);
+  syncTaskAlerts();
+  updateDiscussion();
   updateWalletModal(prev.wallet);
   if(drawer==='details')openDrawer('details');
   if(drawer==='history')filterHistory();
@@ -186,8 +191,9 @@ function chatAvatar(c,size=42){
 function renderRail(){
   const count=chats().reduce((n,c)=>n+(!p.mute[c.id]?unread(c):messages(c).filter(m=>m.at>(p.seen[c.id]||0)&&mentioned(m)).length),0);
   const sections=[['chats','chat','聊天'],['contacts','contacts','通讯录'],['favorites','fav','收藏'],['feed','moments','朋友圈']];
-  $('#rail').innerHTML=`<div class="traffic drag"></div><button class="me" data-do="profile" title="个人信息">${avatar(db.me,36)}</button>
+  $('#rail').innerHTML=`<div class="traffic drag"></div><button class="me" data-do="profile" aria-label="个人信息" title="个人信息">${avatar(db.me,36)}</button>
     ${sections.map(([v,i,t])=>`<button data-do="view" data-id="${v}" aria-label="${t}" title="${t}" class="nav ${view===v?'on':''}">${icon(i,26)}${v==='chats'&&count?badge(count):v==='contacts'&&db.requests?.length?badge(db.requests.length):''}</button>`).join('')}
+    ${btn('fileCenter','folder','文件中心','',23)}
     <div class="space drag"></div>
     ${btn('wallet','wallet','积分钱包','',23)}
     ${btn('menu','menu','更多','',23)}`;
@@ -216,14 +222,16 @@ function renderList(){
   const q=$search.value.trim();
   $('#cancelSearch').hidden=!q;$search.placeholder=view==='favorites'?'搜索收藏':'搜索';
   let out='';
+  renderChatFilters(q);
   if(view==='favorites')out=starList();
   else if(q){
     const cs=everyChat().filter(c=>matches(chatName(c),q));
     const hits=people().filter(u=>u.id!==db.me&&(matches(display(u.id),q)||matches(u.name,q)||matches(u.handle,q)||matches(p.tags[u.id],q)));
-    const found=everyChat().flatMap(c=>messages(c).filter(m=>matches(preview(m),q)).map(m=>({c,m}))).sort((a,b)=>b.m.at-a.m.at);
+    const test=messageSearch(q);
+    const found=everyChat().flatMap(c=>messages(c).filter(test).map(m=>({c,m}))).sort((a,b)=>b.m.at-a.m.at);
     if(cs.length)out+=groupLabel('会话')+cs.map(chatRow).join('');
     if(hits.length)out+=groupLabel('联系人')+hits.map(contactRow).join('');
-    if(found.length)out+=groupLabel('聊天记录 · '+found.length)+found.slice(0,100).map(({c,m})=>historyRow(c,m)).join('');
+    if(found.length)out+=groupLabel('聊天记录 · '+found.length)+found.map(({c,m})=>historyRow(c,m)).join('');
     if(!out)out=empty('没有找到相关内容','search');
   }else if(view==='contacts'){
     const friends=people().filter(u=>u.id!==db.me&&isFriend(u.id)).sort((a,b)=>display(a.id).localeCompare(display(b.id),'zh-Hans-CN'));
@@ -231,19 +239,20 @@ function renderList(){
     out+=`<button class="row compact" data-do="groups"><span class="personicon green">${icon('contacts',24)}</span>群聊</button>`;
     out+=taggedContacts(friends,q);
   }else{
-    const list=chats();
+    const list=chats().filter(c=>!chatGroup||p.chatGroups[c.id]===chatGroup);
     out=list.map(chatRow).join('')||empty('暂无聊天');out=friendRequests()+out;
   }
   if($list.innerHTML!==out)$list.innerHTML=out;
   hydrate($list);
 }
 function bubble(m){
+  if(m.bundle)return `<button class="filecard" data-do="bundle" data-id="${e(m.id)}"><span>${e(m.text)}<small>查看合并转发</small></span>${icon('chat')}</button>`;
   if(m.kind==='sealed')return `<button class="sealed" data-do="openSealed" data-id="${e(m.id)}">${icon('lock',19)} ${m.file?'加密附件':'加密消息'} · 解锁查看</button>`;
   if(m.poll)return pollCard(m);
   if(m.kind==='points')return pointCard(m);
   if(m.kind==='image')return `<img class="picture" ${src(m.file)} alt="图片" data-do="photo" data-id="${e(m.file)}">`;
   if(m.kind==='video')return `<video class="movie" playsinline controls preload="metadata" ${src(m.file)}></video>`;
-  if(m.kind==='voice')return `<audio controls preload="metadata" ${src(m.file)}></audio>`;
+  if(m.kind==='voice')return `<audio controls aria-label="语音消息" preload="metadata" ${src(m.file)}></audio><button class="link" data-do="voiceSpeed" aria-label="调整语音倍速">1×</button>`;
   if(m.kind==='file')return `<button class="filecard" data-do="download" data-id="${e(m.file)}" data-name="${e(m.name)}"><span>${e(m.name)}<small>${bytes(m.size)}</small></span>${icon('file',38)}</button>`;
   return `<span class="bubble">${e(m.text)}</span>`;
 }
@@ -251,15 +260,20 @@ function transcript(c){
   const allMsg=messages(c);let at=0;
   const indices=new Map(c.messages.map((m,i)=>[m.id,i+1]));
   const byID=new Map(allMsg.map(m=>[m.id,m]));
+  const replies=new Map();
+  for(const m of allMsg)if(m.reply&&!m.revoked)
+    for(const id of referencesOf(m))replies.set(id,(replies.get(id)||0)+1);
   return allMsg.map(m=>{
-    const me=m.from===db.me,r=byID.get(m.reply);
+    const me=m.from===db.me;
     const stamp=m.at-at>=300000?'<div class="stamp">'+time(m.at)+'</div>':'';
     at=m.at;
-    if(m.revoked)return stamp+`<div id="m-${e(m.id)}" class="stamp">${me?'你':'“'+e(display(m.from))+'”'}撤回了一条消息</div>`;
+    if(m.revoked)return stamp+`<div id="m-${e(m.id)}" class="stamp">${m.expired?'消息已过期':(me?'你':'“'+e(display(m.from))+'”')+'撤回了一条消息'}</div>`;
     return stamp+`<div class="message ${me?'sent':''}" id="m-${e(m.id)}" data-mid="${e(m.id)}">
+      <button class="messageCheck" role="checkbox" aria-label="选择 ${e(display(m.from))}：${e(preview(m).slice(0,60))}" aria-checked="false">${icon('tick',16)}</button>
       ${avatar(m.from,36,true)}<div class="packet">${!me&&isGroup(c)?'<span class="sender">'+e(display(m.from))+'</span>':''}
-      ${mentioned(m)?'<span class="mentionMark">提到了我</span>':''}${bubble(m)}${reactions(m)}${me?receiptLabel(c,m,indices.get(m.id)):''}${r?`<button class="citation" data-do="jump" data-chat="${e(c.id)}" data-id="${e(r.id)}">${e(display(r.from))}：${e(preview(r))}</button>`:''}
-      </div>${btn('msg','more','消息操作',m.id,16,'msgmore')}</div>`;
+      ${mentioned(m)?'<span class="mentionMark">提到了我</span>':''}${bubble(m)}${reactions(m)}${me?receiptLabel(c,m,indices.get(m.id)):''}
+      ${referencesOf(m).map(id=>byID.get(id)).filter(Boolean).map(r=>`<button class="citation" data-do="jump" data-chat="${e(c.id)}" data-id="${e(r.id)}">${e(display(r.from))}：${e(preview(r).slice(0,160))}</button>`).join('')}
+      ${messageMeta(m,replies.get(m.id))}</div>${btn('msg','more','消息操作',m.id,16,'msgmore')}</div>`;
   }).join('');
 }
 function scrollBottom(){
@@ -277,19 +291,20 @@ function renderChat(force){
   renderChat.previous=signature;
   $('#editor').hidden=false;
   $('#heading').innerHTML=`<span class="label">${e(chatName(c))}${isGroup(c)?' ('+c.members.length+')':''}</span>${!isSelfChat(c)&&!isGroup(c)&&user(others(c)[0]).online?'<i class="online" title="在线"></i>':''}${p.mute[c.id]?icon('mute',17):''}`;
-  $('#headtools').innerHTML=(isGroup(c)?btn('meeting','callVideo','群会议','',22):'')+btn('secureCompose','lock','加密发送','',21)+btn('details','more','聊天信息','',24);
+  $('#headtools').innerHTML=(!small()?btn('popChat','window','独立聊天窗口'):'')+(isGroup(c)?btn('meeting','callVideo','群会议','',22):'')+btn('secureCompose','lock','加密发送','',21)+btn('details','more','聊天信息','',24);
   const calls=!isSelfChat(c)&&!isGroup(c)&&window.supportsCalls?.()&&user(others(c)[0]).callable;
   $('#toolbar').innerHTML=btn('emoji','smile','表情','',22)+btn('files','folder','发送文件','',22)+btn('images','image','发送图片或视频','',22)+(platform||navigator.mediaDevices?.getDisplayMedia?btn('capture','cut','截图','',21):'')+(!isSelfChat(c)?btn('redPacket','redPacket','发红包','',22)+(isGroup(c)?'':btn('payment','payment','转账与收款','',22)):'')+(isGroup(c)?btn('mention','mention','提及群成员','',21)+btn('createPoll','poll','发起群投票','',21):'')+btn('history','history','查找聊天记录','',21)+'<div class="space"></div>'+(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?btn('record','mic','语音消息','',21):'')+(calls?btn('audioCall','callAudio','语音通话','',21)+btn('videoCall','callVideo','视频通话','',22):'');
-  $('#keyTip').textContent=p.sendKey==='cmd'?'⌘ + Enter 发送':'';
+  $('#toolbar [data-do=history]').insertAdjacentHTML('afterend',btn('schedule','clock','定时发送')+btn('batch','tick','选择消息'));
+  $('#keyTip').textContent=p.sendKey==='cmd'?'⌘ / Ctrl + Enter 发送':'';
   $('#send').disabled=!$compose.value.trim()||sending;
   if(change){
-    reply='';$('#quoted').hidden=true;
+    clearQuote();
     $compose.value=p.draft[c.id]||'';
     $('#send').disabled=!$compose.value.trim()||sending;
   }
   if(change||renderChat.html!==html){
     const y=$body.scrollTop;
-    const follow=change||near||c.messages.at(-1)?.from===db.me;
+    const follow=change||(!selectionChat&&!selectionDrag&&(near||c.messages.at(-1)?.from===db.me));
     $body.className='scroll conversation';$body.innerHTML=html;
     renderChat.html=html;
     if(follow){scrollBottom();requestAnimationFrame(scrollBottom)}
@@ -304,9 +319,11 @@ function renderChat(force){
       if(el.isConnected&&follow&&$body.scrollHeight-$body.scrollTop-$body.clientHeight<330)scrollBottom();
     }));
   }
+  if(quoteIds.length)renderQuote();
   rendered=c.id;
 }
 function render(force=false){
+  if((selectionChat||selectionDrag)&&(view!=='chats'||!current()||force||selectionChat&&selectionChat!==selected))cancelSelection();
   renderRail();renderList();
   if(view==='chats')renderChat(force);
   else{
@@ -315,6 +332,7 @@ function render(force=false){
     if(view==='favorites')renderStars();
     if(view==='feed')renderFeed(force);
   }
+  if(selectionChat)syncSelection();
   hydrate();
 }
 function openChat(id,mid){
@@ -358,7 +376,7 @@ async function sendText(){
   if(!c||sending||!value.trim())return;
   sending=true;$('#send').disabled=true;
   try{
-    await enqueue(c.id,{kind:'text',text:value.trim(),reply});
+    await enqueue(c.id,{kind:'text',text:value.trim(),reply:quoteIds[0]||'',alsoReply:quoteIds.slice(1)});
     if(p.draft[c.id]===value)delete p.draft[c.id];
     if(selected===c.id){
       if($compose.value===value)$compose.value='';
@@ -367,7 +385,7 @@ async function sendText(){
     renderList();save(0);
   }finally{sending=false;$('#send').disabled=!$compose.value.trim()}
 }
-function clearQuote(){reply='';$('#quoted').hidden=true}
+function clearQuote(){quoteIds=[];$('#quoted').hidden=true;$('#quoted').replaceChildren()}
 function insertText(s){
   $compose.setRangeText(s,$compose.selectionStart,$compose.selectionEnd,'end');
   $compose.dispatchEvent(new Event('input'));$compose.focus();

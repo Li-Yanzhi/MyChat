@@ -1,0 +1,17 @@
+.siteNotice {
+  flex: none;
+  max-height: 18vh;
+  overflow: auto;
+  padding: 9px 15px;
+  background: #e1f5ee;
+  color: #145b4b;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.loginInside .siteNotice { margin-bottom: 16px; border-radius: 9px; }
+.siteMaintenance .siteNotice { background: #fff1d9; color: #813f0a; }
+.siteMaintenance #disconnected { display: none; }
+.authModes button:disabled { font-size: 16px; cursor: default; }
+@media (min-width: 721px) { .mobileNotice { display: none; } }

@@ -23,28 +23,46 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; }
 main { width: min(100% - 2rem, 76rem); margin: 2rem auto; }
 header, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 header { justify-content: space-between; }
-header a, button { color: var(--accent); }
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: 1rem 0; }
+a, button, summary { color: var(--accent); }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(1.75rem, 3vw, 2.5rem); }
 h2 { font-size: 1.25rem; margin-bottom: .85rem; }
 .eyebrow, .note, #refresh-status, small { color: var(--muted); font-size: .875rem; }
 .eyebrow { letter-spacing: .06em; }
 .toolbar { margin: 1rem 0; }
-button, input {
+button, input, textarea, select, dialog {
   font: inherit;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: .4rem;
   padding: .35rem .65rem;
 }
-button { cursor: pointer; }
+input, textarea, select, dialog { color: inherit; max-width: 100%; }
+textarea { display: block; resize: vertical; width: 100%; }
+input[type="number"] { width: 7rem; }
+button, summary { cursor: pointer; }
+summary, #settings label, dialog label { display: block; margin-top: .8rem; }
+#settings .toolbar label { margin: 0; }
+#settings button { margin-top: 1rem; }
+dialog { padding: 1.25rem; }
+dialog::backdrop { background: #13213480; }
 button:disabled { cursor: default; opacity: .65; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#error { color: var(--danger); border-inline-start: .25rem solid; padding: .5rem 1rem; }
+#error, #alerts { color: var(--danger); border-inline-start: .25rem solid; padding: .5rem 1rem; }
+#alerts { font-weight: 650; }
+.warning { color: var(--danger); }
+.history { max-height: 24rem; margin-top: .8rem; }
+.history th { position: sticky; top: 0; background: var(--surface); }
+.table-scroll table { min-width: 38rem; }
+#charts canvas { display: block; width: 100%; height: 5rem; margin-top: .5rem; }
+#history-summary { margin: 0; }
+#issued input { font-family: monospace; }
 section {
   background: var(--surface);
   border: 1px solid var(--border);

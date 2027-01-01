@@ -2,8 +2,9 @@
 const $picker=$('#picker');
 const actionMap={
   view:changeView,
-  back(){document.body.classList.remove('detail');if(view==='feed')changeView('chats');closeDrawer();renderList()},
+  back(){cancelSelection();document.body.classList.remove('detail');if(view==='feed')changeView('chats');closeDrawer();renderList()},
   search(){if(small())document.body.classList.remove('detail');$search.focus();$search.select()},
+  fileCenter:()=>openFileCenter(),popChat:()=>openChatWindow(),
   clearSearch(){clearSearch();renderList();if(view==='favorites')renderStars();$search.focus()},
   add(id,el){pop(el,[['addFriend','添加好友','userplus'],['myQR','我的二维码','qr'],['scanQR','扫一扫','camera'],['new','发起聊天','chat'],['assistant','文件传输助手','transfer']])},
   menu(id,el){pop(el,[['profile','个人信息','contacts'],['wallet','积分钱包','wallet'],['assistant','文件传输助手','transfer'],'-',['settings','设置','settings'],['about','关于 MyChat','chat'],!document.body.dataset.webOnly&&['downloads','下载客户端','download'],['logout','退出登录','left']])},
@@ -53,36 +54,26 @@ const actionMap={
   },
   insert:insertText,send:sendText,
   msg(id,el){messageMenu(id,el)},
-  quote(id){
-    const m=findMessage(id);reply=id;
-    $('#quoted').hidden=false;$('#quoted').innerHTML=`<span class="label">${e(display(m.from))}：${e(preview(m))}</span><button data-do="cancelQuote">${icon('close',15)}</button>`;
-    $compose.focus();
-  },
+  quote:id=>quoteMessages([id]),
   cancelQuote:clearQuote,
   copy(id){return copyText(findMessage(id).text)},
   async revoke(id){
-    const c=current(),m=findMessage(id);
+    const c=current();
     await api('revoke',{id,chat:c.id});await refresh()
-    if(reply===id)clearQuote();
   },
-  delete(id){
-    ask('删除消息','这条消息只会从你的聊天记录中移除。','删除',()=>{
-      p.del[id]=true;if(reply===id)clearQuote();save(0);render();
-    });
-  },
-  forward(id){chooseTarget(findMessage(id))},
-  forwardStar(id){chooseTarget(p.stars.find(m=>m.id===id))},
-  forwardTo(id){
-    const m=forwardItem,c=chatBy(id);
-    ask('转发给 '+chatName(c),preview(m).slice(0,160),'发送',async()=>{
-      let {kind,file,name,size,text}=m;
-      await sendMessage(id,{text,kind,file,name,size});toast('已转发');
-    });
+  delete:id=>deleteMessages([id]),
+  forward:id=>forwardMessages([id],false),
+  forwardStar(id){
+    const m=p.stars.find(item=>item.id===id);
+    chooseTarget('转发给',c=>ask('转发给 '+chatName(c),preview(m).slice(0,160),'发送',async()=>{
+      await sendMessage(c.id,{kind:m.kind,file:m.file,text:m.text});toast('已转发');
+    }));
   },
   star(id){
     const m=findMessage(id);
     if(p.stars.some(s=>s.id===id))return toast('已在收藏中');
-    p.stars.unshift({...m,starAt:Date.now(),chat:selected,source:[...new Set([display(m.from),chatName(current())])].join(' · ')});
+    const {revisions,...snapshot}=m;
+    p.stars.unshift({...snapshot,starAt:Date.now(),chat:selected,source:[...new Set([display(m.from),chatName(current())])].join(' · ')});
     save(0);toast('已添加到收藏');
   },
   unstar(id){
@@ -103,10 +94,8 @@ const actionMap={
     modal('图片',`<img class="preview" ${src(id)} alt="图片预览"><div class="center">${btn('download','download','另存为',id,21)}</div>`,null,null,'photo');
   },
   async download(id,el){
-    const info=everyChat().flatMap(c=>c.messages).find(m=>m.file===id);
-    const url=await loadFile(id);
-    const ext=art(id)?'svg':info?.name||el.dataset.name?'bin':(await (await fetch(url)).blob()).type.split('/')[1]||'bin';
-    downloadURL(url,el.dataset.name||info?.name||'MyChat-'+Date.now()+'.'+ext);
+    if(!art(id))return downloadFile(id,el);
+    downloadURL(await loadFile(id),el.dataset.name||'MyChat-'+Date.now()+'.svg');
   },
   record:startRecording,stopRecord(){recorder?.stop()},
   newPost:makePost,
@@ -132,14 +121,19 @@ function findMessage(id){return current().messages.find(m=>m.id===id)}
 function messageMenu(id,target){
   const m=findMessage(id);
   if(!m||m.revoked)return;
-  if(m.kind==='sealed')return pop(target,[['openSealed','解锁查看','lock',id],m.from===db.me&&['revoke','撤回','revoke',id],['delete','删除','trash',id]]);
-  if(m.poll)return pop(target,[['react','表情回应','smile',id],['quote','引用','reply',id]]);
-  if(m.kind==='points')return pop(target,[['pointDetail','查看详情','wallet',id],['quote','引用','reply',id]]);
-  pop(target,[m.kind==='text'?['copy','复制','copy',id]:['download','另存为…','download',m.file],['forward','转发','forward',id],['batch','多选转发','tick',id],['react','表情回应','smile',id],['star','收藏','star',id],['quote','引用','reply',id],'-',m.from===db.me&&['revoke','撤回','revoke',id],['delete','删除','trash',id,'danger']]);
+  const remind=['remind','稍后提醒','clock',id],discussion=[['quote','引用回复','reply',id],['thread','楼中楼讨论','chat',id],remind];
+  const remove=[['batch','多选','tick',id],m.from===db.me&&!m.poll&&m.kind!=='points'&&['revoke','撤回','revoke',id],['delete','删除','trash',id,'danger']];
+  if(m.kind==='sealed')return pop(target,[['openSealed','解锁查看','lock',id],remind,...remove]);
+  if(m.poll)return pop(target,[['react','表情回应','smile',id],...discussion,...remove]);
+  if(m.kind==='points')return pop(target,[['pointDetail','查看详情','wallet',id],...discussion,...remove]);
+  if(m.bundle)return pop(target,[['bundle','查看聊天记录','history',id],...discussion,...remove]);
+  pop(target,[m.kind==='text'?['copy','复制','copy',id]:['download','另存为…','download',m.file],
+    m.from===db.me&&m.kind==='text'&&['editMessage','编辑','edit',id],m.revisions&&['revisions','编辑记录','history',id],
+    ['forward','转发','forward',id],['react','表情回应','smile',id],['star','收藏','star',id],...discussion,'-',...remove]);
 }
 function chatMenu(id,target){
   const c=chatBy(id);
-  pop(target,[[ 'pin',p.pin[id]?'取消置顶':'置顶','pin',id],['mute',p.mute[id]?'允许消息提醒':'消息免打扰','mute',id],unread(c)&&['read','标为已读','tick',id],'-',['hide','不显示该聊天','close',id]]);
+  pop(target,[[ 'pin',p.pin[id]?'取消置顶':'置顶','pin',id],['mute',p.mute[id]?'允许消息提醒':'消息免打扰','mute',id],['chatGroup','会话分组','folder',id],unread(c)&&['jumpUnread','跳到首条未读','down',id],unread(c)&&['read','标为已读','tick',id],'-',['hide','不显示该聊天','close',id]]);
 }
 async function copyText(text){
   if(native)host('copy',{text});
@@ -164,8 +158,7 @@ $picker.onchange=()=>{
 };
 async function upload(f){
   if(f.size>10*1048576)throw new Error('云端单文件不能超过 10 MB');
-  const form=new FormData();form.append('file',f,f.name);
-  return api('upload',form);
+  return uploadFile(f);
 }
 function confirmFiles(files){
   if(!db||!active()||!current()||!files.length)return;
@@ -231,13 +224,22 @@ document.addEventListener('contextmenu',ev=>{
   if(window.getSelection()?.toString())return;
   ev.preventDefault();
   const pos={left:ev.clientX,top:ev.clientY,bottom:ev.clientY};
-  if(item)messageMenu(item.dataset.mid,pos);else chatMenu(row.dataset.id,pos);
+  if(item){
+    if(selectionChat)return;
+    messageMenu(item.dataset.mid,pos);
+  }else chatMenu(row.dataset.id,pos);
 });
 document.addEventListener('keydown',ev=>{
   if(ev.isComposing||ev.keyCode===229)return;
+  if(!$pop.hidden&&$pop.querySelector('.menuitem')&&['ArrowUp','ArrowDown','Home','End'].includes(ev.key)){
+    const items=all('#pop .menuitem:not(:disabled)'),index=items.indexOf(document.activeElement);
+    const target=ev.key==='Home'?0:ev.key==='End'?items.length-1:index+(ev.key==='ArrowUp'?-1:1);
+    ev.preventDefault();items[(target+items.length)%items.length]?.focus();return;
+  }
   if(ev.key==='Escape'){
     if(!$pop.hidden)closePop();else if(!$('#shade').hidden)closeModal();else if(drawer)closeDrawer();
-    else if($search.value)actionMap.clearSearch();else if(reply)clearQuote();else if(small())actionMap.back();
+    else if(selectionChat||selectionDrag)cancelSelection();
+    else if($search.value)actionMap.clearSearch();else if(quoteIds.length)clearQuote();else if(small())actionMap.back();
     return;
   }
   if(!db)return;

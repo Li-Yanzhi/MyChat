@@ -1,0 +1,99 @@
+@baseUrl = http://127.0.0.1:8080/api
+@cookie = mychat-test=REPLACE_WITH_LOCAL_TEST_COOKIE
+@chat = REPLACE_WITH_CHAT_ID
+@target = REPLACE_WITH_DESTINATION_CHAT_ID
+@actor = REPLACE_WITH_USER_ID
+@message = REPLACE_WITH_TEXT_MESSAGE_ID
+@secondMessage = REPLACE_WITH_ANOTHER_MESSAGE_IN_THE_SAME_CHAT
+@file = REPLACE_WITH_OWN_IMAGE_ID
+@document = REPLACE_WITH_OFFICE_OR_PDF_ID
+@unused = REPLACE_WITH_UNUSED_TEST_UPLOAD_ID
+@task = REPLACE_WITH_TASK_ID
+
+### 编辑原始文字；重复使用旧 revision 会返回 409
+POST {{baseUrl}}/editMessage
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","id":"{{message}}","revision":0,"text":"集合时间改为下午三点"}
+
+### 一次引用两条消息
+POST {{baseUrl}}/send
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","text":"两项都已确认","reply":"{{message}}","alsoReply":["{{secondMessage}}"]}
+
+### 合并转发
+POST {{baseUrl}}/forwardBatch
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","id":"{{target}}","ids":["{{message}}"],"merge":true}
+
+### 十分钟后发送普通文字
+POST {{baseUrl}}/schedule
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","text":"出发了","due":{{$timestamp 10 m}}000}
+
+### 一小时后提醒
+POST {{baseUrl}}/remind
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","id":"{{message}}","due":{{$timestamp 1 h}}000}
+
+### 移除本人的任务
+POST {{baseUrl}}/cancelTask
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"id":"{{task}}"}
+
+### 我之后发送的普通消息保留一天，传 0 关闭
+POST {{baseUrl}}/retention
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"chat":"{{chat}}","seconds":86400}
+
+### 共享自定义表情到本账号的所有设备
+POST {{baseUrl}}/meme
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"actor":"{{actor}}","file":"{{file}}","enabled":true}
+
+### 查看文件列表与配额
+GET {{baseUrl}}/files
+Cookie: {{cookie}}
+
+### 站内预览
+GET {{baseUrl}}/file/{{document}}?preview=1
+Cookie: {{cookie}}
+
+### 下载 ZIP
+POST {{baseUrl}}/fileBatch
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"ids":["{{file}}","{{document}}"]}
+
+### 永久删除未使用的测试文件；被引用的文件返回 409
+POST {{baseUrl}}/fileCleanup
+Cookie: {{cookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"ids":["{{unused}}"]}

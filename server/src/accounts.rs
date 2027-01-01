@@ -90,6 +90,7 @@ impl App {
                 .unwrap_or_default()
                 > now() / 1000
             && user(&self.db, uid).is_some_and(|i| self.db["users"][i]["blocked"] != true)
+            && !self.in_maintenance(uid)
     }
 
     pub(crate) fn expire_device(&mut self, session: &str) {
@@ -178,6 +179,10 @@ impl App {
         drop(state);
         let hash = password_hash(password, &salt);
         let mut state = app.lock().unwrap();
+        let maintenance = || err(503, "服务器维护中，请稍后重试");
+        if state.in_maintenance(&uid) || action == "register" && state.maintenance() {
+            return Err(maintenance());
+        }
         let logins = &state.db["cloud"]["Logins"];
         let login = &logins[&handle];
         let active = exists
@@ -190,13 +195,18 @@ impl App {
                         .get_mut(&uid)
                         .is_some_and(|rec| consume(rec, s(p, "recovery")))
                 {
-                    return Err(err(401, "账号或恢复码无效"));
+                    return Err(if state.maintenance() {
+                        maintenance()
+                    } else {
+                        err(401, "账号或恢复码无效")
+                    });
                 }
                 state.db["cloud"]["Logins"][&handle]["Hash"] = json!(hash);
                 let public = s(&state.db["security"][&uid], "public").to_owned();
                 state.db["security"][&uid] = json!({"public": public});
             }
             "register" => {
+                let invitation = state.check_registration(s(p, "invitecode"))?;
                 if exists {
                     return Err(err(409, "该账号已被注册"));
                 }
@@ -211,10 +221,17 @@ impl App {
                 users.push(json!({"id":uid,"handle":handle,"name":if name.is_empty(){handle.as_str()}else{name},
                     "avatar":avatar,"bio":"","region":"","gender":"","online":false,"callable":false}));
                 make_chat(&mut state.db, vec![uid.clone()], "");
+                if let Some(index) = invitation {
+                    state.redeem_invitation(&uid, index);
+                }
             }
             "login" => {
                 if !active || !equal(s(login, "Hash"), &hash) {
-                    return Err(err(401, "账号或密码错误"));
+                    return Err(if state.maintenance() {
+                        maintenance()
+                    } else {
+                        err(401, "账号或密码错误")
+                    });
                 }
                 if !s(&state.db["security"][&uid], "otp").is_empty() {
                     let rec = &mut state.db["security"][&uid];

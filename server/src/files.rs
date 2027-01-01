@@ -17,10 +17,22 @@ use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
+mod archive;
+mod center;
+mod office;
+
 const MAX_FILE: u64 = 10 << 20;
 const MAX_CHUNK: u64 = 1 << 20;
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 static CHUNKS: Mutex<()> = Mutex::new(());
+static PREVIEWS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+fn message_files(message: &Value) -> impl Iterator<Item = &str> {
+    std::iter::once(message)
+        .chain(arr(&message["bundle"]))
+        .map(|item| s(item, "file"))
+        .filter(|id| !id.is_empty())
+}
 
 pub(crate) fn readable<'a>(db: &'a Value, uid: &str, id: &str) -> Option<&'a Value> {
     let file = db["files"].get(id)?;
@@ -44,7 +56,7 @@ pub(crate) fn readable<'a>(db: &'a Value, uid: &str, id: &str) -> Option<&'a Val
             member(c)
                 && arr(&c["messages"])
                     .iter()
-                    .any(|m| s(m, "file") == id && m["revoked"] != true)
+                    .any(|m| m["revoked"] != true && message_files(m).any(|file| file == id))
         });
     allowed.then_some(file)
 }
@@ -87,6 +99,8 @@ fn sniff(head: &[u8], hint: &str, name: &str) -> (&'static str, &'static str) {
         }
         _ if head.starts_with(b"BM") => return ("image", "image/bmp"),
         _ if head.starts_with(b"ID3") => return ("voice", "audio/mpeg"),
+        [0xff, 0xfb | 0xf3 | 0xf2, ..] => return ("voice", "audio/mpeg"),
+        _ if head.starts_with(b"fLaC") => return ("voice", "audio/flac"),
         _ if head.starts_with(b"RIFF") && head.len() >= 12 => {
             if head[8..].starts_with(b"WEBPVP") {
                 return ("image", "image/webp");
@@ -191,6 +205,26 @@ impl Upload {
         Ok(Some(details(file)))
     }
 
+    fn check_storage(&self, app: &App, size: u64) -> ApiResult<()> {
+        let (mut used, mut personal, mut count) = (0, 0, 0);
+        for stored in app.db["files"].as_object().unwrap().values() {
+            let bytes = stored["size"].as_u64().unwrap_or_default();
+            used += bytes;
+            if s(stored, "owner") == self.uid {
+                personal += bytes;
+                count += 1;
+            }
+        }
+        let quota = app.storage_quota(&self.uid);
+        if quota > 0 && personal + size > quota as u64 {
+            return Err(err(413, "个人存储空间不足，请在文件中心清理附件"));
+        }
+        if used + size > 350 << 20 || count >= 1000 {
+            return Err(err(413, "附件存储空间已满"));
+        }
+        Ok(())
+    }
+
     fn commit(&self, app: &Shared, stage: &Path, size: u64) -> ApiResult<Value> {
         let mut head = Vec::with_capacity(512);
         let input = File::open(stage).map_err(io_error)?;
@@ -204,18 +238,8 @@ impl Upload {
         if let Some(prior) = self.completed(&app)? {
             return Ok(prior);
         }
-        let (mut used, mut personal, mut count) = (0, 0, 0);
-        for stored in app.db["files"].as_object().unwrap().values() {
-            let bytes = stored["size"].as_u64().unwrap_or_default();
-            used += bytes;
-            if s(stored, "owner") == self.uid {
-                personal += bytes;
-                count += 1;
-            }
-        }
-        if used + size > 350 << 20 || personal + size > 50 << 20 || count >= 1000 {
-            return Err(err(413, "附件存储空间已满"));
-        }
+        // A parallel upload or quota edit may have consumed space since the last chunk.
+        self.check_storage(&app, size)?;
         let path = directory(&app.dir, "files")?.join(&self.id);
         // Publish atomically without replacing a pre-existing file. Caller unlinks the stage.
         fs::hard_link(stage, &path).map_err(io_error)?;
@@ -236,6 +260,7 @@ impl Upload {
             if let Some(prior) = self.completed(&app)? {
                 return Ok(prior);
             }
+            self.check_storage(&app, total)?;
             app.dir.clone()
         };
         let dir = directory(&root, "pending")?;
@@ -434,29 +459,25 @@ fn disposition(name: &str, attachment: bool) -> String {
     value
 }
 
-pub(crate) async fn download(
-    app: Shared,
-    uid: String,
+fn valid_id(id: &str) -> bool {
+    id.starts_with("f_")
+        && id.len() > 2
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn attachment<'a>(
+    app: &'a App,
+    uid: &str,
     id: &str,
-    mut req: Request,
-) -> ApiResult<Response> {
-    let (file, root) = {
-        let app = app.lock().unwrap();
-        let denied = || err(404, "找不到附件或没有访问权限");
-        if !id.starts_with("f_")
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            || !user(&app.db, &uid).is_some_and(|i| app.db["users"][i]["blocked"] != true)
-        {
-            return Err(denied());
-        }
-        (
-            readable(&app.db, &uid, id).ok_or_else(denied)?.clone(),
-            app.dir.clone(),
-        )
-    };
-    let path = directory(&root, "files")?.join(id);
+) -> ApiResult<(&'a Value, PathBuf, fs::Metadata)> {
+    let denied = || err(404, "找不到附件或没有访问权限");
+    if !valid_id(id) || !user(&app.db, uid).is_some_and(|i| app.db["users"][i]["blocked"] != true) {
+        return Err(denied());
+    }
+    let file = readable(&app.db, uid, id).ok_or_else(denied)?;
+    let path = directory(&app.dir, "files")?.join(id);
     let info = path
         .symlink_metadata()
         .map_err(|_| err(404, "附件已丢失"))?;
@@ -466,11 +487,53 @@ pub(crate) async fn download(
     if Some(info.len()) != file["size"].as_u64() {
         return Err(err(500, "附件损坏"));
     }
+    Ok((file, path, info))
+}
+
+pub async fn batch(app: Shared, uid: String, session: String, p: Value) -> ApiResult<Response> {
+    archive::download(app, uid, session, p).await
+}
+
+pub(crate) async fn download(
+    app: Shared,
+    uid: String,
+    id: &str,
+    mut req: Request,
+) -> ApiResult<Response> {
+    let (file, path, info) = {
+        let app = app.lock().unwrap();
+        let (file, path, info) = attachment(&app, &uid, id)?;
+        (file.clone(), path, info)
+    };
+    let Query(query) = Query::<HashMap<String, String>>::try_from_uri(req.uri())
+        .map_err(|_| err(400, "请求参数有误"))?;
+    let forced = query.get("download").is_some_and(|v| v == "1");
+    let preview = !forced && query.get("preview").is_some_and(|v| v == "1");
+    if preview {
+        let name = s(&file, "name").to_ascii_lowercase();
+        let mut input = File::open(&path).map_err(io_error)?;
+        if !name.ends_with(".pdf") {
+            let slot = PREVIEWS
+                .try_acquire()
+                .map_err(|_| err(429, "预览繁忙，请稍后重试"))?;
+            let text = tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                office::preview(input, &name)
+            })
+            .await
+            .map_err(internal)??;
+            return Ok(Json(json!({"text":text})).into_response());
+        }
+        let mut signature = [0; 5];
+        if input.read_exact(&mut signature).is_err() || &signature != b"%PDF-" {
+            return Err(err(422, "无效的 PDF 文件"));
+        }
+    }
     let generic = s(&file, "kind") == "file";
-    let download = generic
-        || Query::<HashMap<String, String>>::try_from_uri(req.uri())
-            .is_ok_and(|q| q.get("download").is_some_and(|v| v == "1"));
-    let mime = if generic || s(&file, "mime").is_empty() {
+    let download = forced || generic && !preview;
+    let mime = if preview {
+        "application/pdf"
+    } else if generic || s(&file, "mime").is_empty() {
         "application/octet-stream"
     } else {
         s(&file, "mime")
@@ -517,7 +580,11 @@ pub(crate) async fn download(
     );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; sandbox"),
+        HeaderValue::from_static(if preview {
+            "default-src 'none'; frame-ancestors 'self'; form-action 'none'"
+        } else {
+            "default-src 'none'; sandbox"
+        }),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,

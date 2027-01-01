@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::LazyLock;
+mod tasks;
 
 pub(crate) fn bad(message: &str) -> ApiError {
     err(400, message)
@@ -154,6 +155,11 @@ impl App {
             }
             "send" => return self.send_message(uid, p),
             "forwardBatch" => return self.forward(uid, p),
+            "editMessage" => return self.edit_message(uid, p),
+            "meme" => return self.update_meme(uid, p),
+            "schedule" | "remind" | "cancelTask" | "retention" => {
+                return self.manage_task(action, uid, p);
+            }
             "react" | "revoke" => {
                 let i =
                     chat(&self.db, uid, s(p, "chat")).ok_or_else(|| bad("会话不存在或没有权限"))?;
@@ -195,6 +201,63 @@ impl App {
         Ok(json!({}))
     }
 
+    fn edit_message(&mut self, uid: &str, p: &Value) -> ApiResult<Value> {
+        let denied = || err(403, "只能编辑自己发送的普通文字消息");
+        let i = chat(&self.db, uid, s(p, "chat")).ok_or_else(denied)?;
+        let c = &self.db["chats"][i];
+        let j = message_index(c, s(p, "id")).ok_or_else(denied)?;
+        let original = &c["messages"][j];
+        if original["from"] != uid || original["kind"] != "text" || !original["poll"].is_null() {
+            return Err(denied());
+        }
+        let text = s(p, "text");
+        if text.trim().is_empty() || original["text"] == text {
+            return Err(bad("请修改内容，不能发送空消息"));
+        }
+        let revision = arr(&original["revisions"]).len();
+        if p["revision"].as_i64().unwrap_or(0) != revision as i64 {
+            return Err(err(409, "消息已更新，请查看后重新编辑"));
+        }
+        if revision >= 20 {
+            return Err(bad("每条消息最多编辑 20 次"));
+        }
+        let mut revisions = arr(&original["revisions"]).to_vec();
+        revisions.push(json!({"at":now(),"text":original["text"]}));
+        let mentions = (!s(c, "leader").is_empty()).then(|| mentions(&self.db, c, uid, text));
+        let message = &mut self.db["chats"][i]["messages"][j];
+        message["revisions"] = Value::Array(revisions);
+        message["text"] = json!(text);
+        if let Some(ids) = mentions {
+            message["mentions"] = Value::Array(ids);
+        }
+        Ok(json!({"revision":revision+1}))
+    }
+
+    fn update_meme(&mut self, uid: &str, p: &Value) -> ApiResult<Value> {
+        let id = s(p, "file");
+        if p["actor"] != uid || !p["enabled"].is_boolean() {
+            return Err(bad("请确认账号和同步操作"));
+        }
+        let mut ids = arr(&self.db["memeFiles"][uid]).to_vec();
+        if p["enabled"] == true {
+            let file = &self.db["files"][id];
+            if file["owner"] != uid || file["kind"] != "image" {
+                return Err(bad("请选择自己上传的图片"));
+            }
+            if !ids.contains(&p["file"]) {
+                ids.push(json!(id));
+            }
+        } else {
+            let pos = ids
+                .iter()
+                .position(|v| v == id)
+                .ok_or_else(|| err(404, "这张 Meme 已移除"))?;
+            ids.remove(pos);
+        }
+        self.db["memeFiles"][uid] = Value::Array(ids);
+        Ok(json!({}))
+    }
+
     fn send_message(&mut self, uid: &str, p: &Value) -> ApiResult<Value> {
         let cid = s(p, "chat");
         let i = chat(&self.db, uid, cid).ok_or_else(|| bad("会话不存在或没有权限"))?;
@@ -209,8 +272,11 @@ impl App {
             }
             let id = format!("m_{}", digest(&format!("send/{uid}/{cid}/{token}")));
             if let Some(m) = arr(&c["messages"]).iter().find(|m| m["id"] == id) {
+                let original = arr(&m["revisions"]).first().unwrap_or(m);
                 if m["revoked"] != true
-                    && (["text", "file", "reply"].iter().any(|k| s(m, k) != s(p, k))
+                    && (s(original, "text") != s(p, "text")
+                        || ["file", "reply"].iter().any(|k| s(m, k) != s(p, k))
+                        || arr(&m["alsoReply"]) != arr(&p["alsoreply"])
                         || !kind.is_empty() && m["kind"] != kind)
                 {
                     return Err(bad("请求编号已使用"));
@@ -220,14 +286,36 @@ impl App {
             id
         };
         let reply = s(p, "reply");
-        if !reply.is_empty() && message_index(c, reply).is_none() {
-            return Err(bad("原消息已撤回或不存在"));
+        let others = arr(&p["alsoreply"]);
+        if others.len() > 29 || !others.is_empty() && reply.is_empty() {
+            return Err(bad("每条回复可引用 1 至 30 条消息"));
+        }
+        if !reply.is_empty() {
+            let ids: std::collections::HashSet<_> = others
+                .iter()
+                .filter_map(Value::as_str)
+                .chain(std::iter::once(reply))
+                .collect();
+            if ids.len() != others.len() + 1
+                || arr(&c["messages"])
+                    .iter()
+                    .filter(|m| {
+                        m["revoked"] != true && m["kind"] != "sealed" && ids.contains(s(m, "id"))
+                    })
+                    .count()
+                    != ids.len()
+            {
+                return Err(bad("有引用重复、已撤回或不可用，请重新选择"));
+            }
         }
         let text = s(p, "text");
         let file = s(p, "file");
         let mut m = json!({"id":id,"from":uid,"at":now(),"text":text,"kind":"text"});
         if !reply.is_empty() {
             m["reply"] = json!(reply);
+            if !others.is_empty() {
+                m["alsoReply"] = json!(others);
+            }
         }
         if kind == "sealed" {
             if p["audience"] != c["members"] || !reply.is_empty() || token.is_empty() {
@@ -271,6 +359,7 @@ impl App {
             m["name"] = f["name"].clone();
             m["size"] = f["size"].clone();
         }
+        self.set_expiry(uid, cid, &mut m);
         self.db["chats"][i]["messages"]
             .as_array_mut()
             .unwrap()
@@ -287,22 +376,46 @@ impl App {
             return Err(invalid());
         }
         let at = now();
+        let merge = p["merge"] == true;
         let mut batch = Vec::new();
         for m in arr(&self.db["chats"][src]["messages"]) {
             if ids.contains(&m["id"])
                 && m["revoked"] != true
+                && m["poll"].is_null()
                 && matches!(s(m, "kind"), "text" | "image" | "video" | "file" | "voice")
             {
-                batch.push(json!({"id":format!("m_{}",key()),"from":uid,"at":at,"kind":m["kind"],"text":s(m,"text"),"file":s(m,"file"),"name":s(m,"name"),"size":m["size"].as_i64().unwrap_or(0)}));
+                let mut entry = json!({"kind":m["kind"],"text":s(m,"text"),"file":s(m,"file"),"name":s(m,"name"),"size":m["size"].as_i64().unwrap_or(0)});
+                if merge {
+                    let name = user(&self.db, s(m, "from"))
+                        .map_or("联系人", |idx| s(&self.db["users"][idx], "name"));
+                    entry["from"] = json!(name);
+                    entry["at"] = m["at"].clone();
+                } else {
+                    entry["id"] = json!(format!("m_{}", key()));
+                    entry["from"] = json!(uid);
+                    entry["at"] = json!(at);
+                }
+                batch.push(entry);
             }
         }
         if batch.len() != ids.len() {
             return Err(bad("有消息重复、已撤回或无法转发，请重新选择"));
         }
+        if merge {
+            let entries = Value::Array(batch);
+            batch = vec![
+                json!({"id":format!("m_{}",key()),"from":uid,"at":at,"kind":"bundle",
+                "text":format!("[聊天记录] {} 条消息",ids.len()), "bundle":entries}),
+            ];
+        }
+        let count = batch.len();
+        for m in &mut batch {
+            self.set_expiry(uid, s(p, "id"), m);
+        }
         self.db["chats"][dst]["messages"]
             .as_array_mut()
             .unwrap()
             .extend(batch);
-        Ok(json!({"count":ids.len()}))
+        Ok(json!({"count":count}))
     }
 }

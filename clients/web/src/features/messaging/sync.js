@@ -23,6 +23,7 @@ async function enqueue(chat,content,attachment,id=crypto.randomUUID()){
   drain();
 }
 function updateBadge(items){
+  trackQueuedFiles(items);
   const button=$('#outbox');
   button.hidden=!items.length;
   button.textContent=items.length+' 条待发送'+(items.some(x=>x.error)?' · 需处理':'');
@@ -36,16 +37,7 @@ async function sendPending(){
     const {id,actor,chat}=j;
     try{
       if(j.attachment){
-        let up,offset=0;
-        const file=j.attachment;
-        do{
-          const headers={'X-MyChat-Actor':actor,'X-MyChat-Request':id};
-          if(file.size>1048576){headers['X-Upload-Total']=String(file.size);headers['X-Upload-Offset']=String(offset)}
-          const form=new FormData();form.append('file',file.slice(offset,offset+1048576,file.type),file.name);
-          up=await api('upload',form,{signal:AbortSignal.timeout(120000),headers});
-          if(!up.id&&(!Number.isInteger(up.offset)||up.offset<0||up.offset>=file.size||up.offset===offset))throw new Error('分片响应有误');
-          offset=up.offset;
-        }while(!up.id);
+        const up=await uploadChunks(j.attachment,actor,id,done=>queueFileProgress(j,done));
         j.content={...j.content,kind:j.content.kind==='sealed'?'sealed':up.kind,file:up.id,text:'',name:up.name};
         delete j.attachment;
         await queueOp(s=>s.put(j));
@@ -62,6 +54,7 @@ async function sendPending(){
       continue;
     }
     await queueOp(s=>s.delete(j.seq));
+    if(j.content.file)queueFileProgress(j,null);
     await refresh().catch(()=>{});
   }
   updateBadge(await pending());
@@ -146,7 +139,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function rebasePrefs(state){
   if(state.version<prefsVersion||state.prefsTag===prefsTag)return;
   const incoming=state.prefs;
-  const maps=['draft','pin','mute','aliases','tags','clear','hide','del','seen'];
+  const maps=['draft','pin','mute','aliases','tags','clear','hide','del','seen','chatGroups'];
   for(const name of maps){
     const base=prefsBase[name],remote=incoming[name]||{},local=p[name];
     for(const k of new Set([...Object.keys(base),...Object.keys(remote)])){

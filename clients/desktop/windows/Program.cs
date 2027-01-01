@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -9,19 +11,76 @@ using Microsoft.Web.WebView2.WinForms;
 sealed class MyChatWindow : Form
 {
     private const string Base = ServerUrl.Home;
+    private readonly string startUrl;
+    private readonly MyChatWindow main;
+    private readonly Dictionary<string,MyChatWindow> chats=new Dictionary<string,MyChatWindow>();
     private WebView2 view;
     private readonly Updater updater=new Updater();
     private bool selecting;
     private static bool Home(string url) => Trusted(url) && new Uri(url).Scheme=="https" && new Uri(url).AbsolutePath=="/";
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,Keys key);
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr window,int id);
+    private readonly List<int> hotKeys=new List<int>();
+    protected override void OnHandleCreated(EventArgs e){
+        base.OnHandleCreated(e);
+        if(this!=main)return;
+        const uint controlAltNoRepeat=0x0002|0x0001|0x4000;
+        foreach(Keys key in new[]{Keys.M,Keys.F,Keys.J,Keys.O}){
+            if(RegisterHotKey(Handle,(int)key,controlAltNoRepeat,key))hotKeys.Add((int)key);
+        }
+    }
+    protected override void OnHandleDestroyed(EventArgs e){
+        foreach(var id in hotKeys)UnregisterHotKey(Handle,id);
+        hotKeys.Clear();
+        base.OnHandleDestroyed(e);
+    }
+    protected override void WndProc(ref Message message){
+        const int WM_HOTKEY=0x0312;
+        if(message.Msg==WM_HOTKEY&&hotKeys.Contains(message.WParam.ToInt32())){
+            var key=(Keys)message.WParam.ToInt32();
+            var target=key==Keys.J||key==Keys.O?(ActiveForm as MyChatWindow??this):this;
+            target.ActivateChat(key==Keys.J?"capture":key==Keys.O?"openChatWindow":key==Keys.F?"search":"focusChat");
+            return;
+        }
+        base.WndProc(ref message);
+    }
+    private void ActivateChat(string command){
+        if(selecting||!Enabled)return;
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        Activate();
+        view.Focus();
+        Dispatch(command);
+    }
+    private void Dispatch(string command){
+        if(view?.CoreWebView2!=null&&view.Source!=null&&Home(view.Source.AbsoluteUri))
+            view.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('mychat',{detail:'"+command+"'}))");
+    }
+    private void OpenChat(string id){
+        if(chats.TryGetValue(id,out var existing)){
+            existing.ActivateChat("focusChatWindow");
+            return;
+        }
+        var child=new MyChatWindow(this,id);
+        chats.Add(id,child);
+        child.FormClosed+=(s,e)=>chats.Remove(id);
+        child.Show();
+    }
     private async void OnMessage(object sender,CoreWebView2WebMessageReceivedEventArgs ev){
         if(selecting||!Home(ev.Source)||!Home(view.Source.AbsoluteUri))return;
         string command;
         try{command=ev.TryGetWebMessageAsString();}catch{return;}
+        if(command!=null&&System.Text.RegularExpressions.Regex.IsMatch(command,@"\AopenChatWindow:c_[a-zA-Z0-9_-]{32}\z")){
+            if(ContainsFocus)main.OpenChat(command.Split(':')[1]);
+            return;
+        }
         if(command!=null && System.Text.RegularExpressions.Regex.IsMatch(command,@"\A(prepareUpdate|installUpdate):[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z")){
+            if(this!=main)return;
             var version=command.Split(':')[1];
             bool install=command.StartsWith("installUpdate:");
             if(install&&!ContainsFocus)return;
-            string state=await updater.Request(Base,version,install);
+            string state=install&&chats.Count>0?"windowsOpen":await updater.Request(Base,version,install);
             if(state!=null&&!IsDisposed&&!view.IsDisposed&&Home(view.Source.AbsoluteUri)){
                 try{await view.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('mychat-update',{detail:{version:'"+version+"',state:'"+state+"'}}))");}
                 catch(InvalidOperationException){}
@@ -52,23 +111,26 @@ sealed class MyChatWindow : Form
         if (s.StartsWith("blob:", StringComparison.Ordinal)) s=s.Substring(5);
         return Uri.TryCreate(s,UriKind.Absolute,out var u) && u.GetLeftPart(UriPartial.Authority)+"/"==Base && u.UserInfo=="";
     }
-    MyChatWindow()
+    MyChatWindow(MyChatWindow owner=null,string id=null)
     {
+        main=owner??this;
+        startUrl=id==null?Base:Base+"#chat="+id;
         Text="MyChat"; StartPosition=FormStartPosition.CenterScreen;
-        MinimumSize=new Size(860,610); ClientSize=new Size(1120,780); AutoScaleMode=AutoScaleMode.Dpi;
+        MinimumSize=id==null?new Size(860,610):new Size(450,500);
+        ClientSize=id==null?new Size(1120,780):new Size(690,720);
+        AutoScaleMode=AutoScaleMode.Dpi;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var menu=new MenuStrip();
         var chat=new ToolStripMenuItem("聊天(&C)");
         var options=new ToolStripMenuItem("设置(&S)");
         void Add(ToolStripMenuItem group,string label,Keys key,string command){
-            var entry=new ToolStripMenuItem(label,null,(s,e)=>{
-                if(view?.CoreWebView2!=null && Trusted(view.Source.AbsoluteUri))
-                    view.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('mychat',{detail:'"+command+"'}))");
-            });
+            var entry=new ToolStripMenuItem(label,null,(s,e)=>Dispatch(command));
             entry.ShortcutKeys=key;group.DropDownItems.Add(entry);
         }
         Add(chat,"添加好友",Keys.Control|Keys.D,"addFriend");
         Add(chat,"发起聊天",Keys.Control|Keys.N,"new");
+        Add(chat,"在独立窗口打开",Keys.Control|Keys.Alt|Keys.O,"openChatWindow");
+        chat.DropDownItems.Add(new ToolStripMenuItem("显示主窗口",null,(s,e)=>main.ActivateChat("focusChat")){ShortcutKeys=Keys.Control|Keys.Alt|Keys.M});
         Add(chat,"截图",Keys.Control|Keys.Shift|Keys.A,"capture");
         Add(chat,"搜索",Keys.Control|Keys.F,"search");
         Add(options,"个人信息",Keys.None,"profile");
@@ -78,12 +140,15 @@ sealed class MyChatWindow : Form
         menu.Items.Add(chat); menu.Items.Add(options); MainMenuStrip=menu;
         view=new WebView2{Dock=DockStyle.Fill};
         Controls.Add(view);Controls.Add(retry);Controls.Add(menu);
-        retry.Click+=(s,e)=>{retry.Visible=false;view.Visible=true;view.CoreWebView2.Navigate(Base);};
+        retry.Click+=(s,e)=>{retry.Visible=false;view.Visible=true;view.CoreWebView2.Navigate(startUrl);};
         Shown+=async (s,e)=>{
             try{
-                var data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyChat","WebData");
-                var env=await CoreWebView2Environment.CreateAsync(null,data);
+                var env=this==main
+                    ?await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyChat","WebData"))
+                    :main.view.CoreWebView2.Environment;
+                if(IsDisposed)return;
                 await view.EnsureCoreWebView2Async(env);
+                if(IsDisposed)return;
                 var core=view.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed=false;
                 core.Settings.UserAgent+=" MyChatWindows/"+typeof(MyChatWindow).Assembly.GetName().Version.ToString(3);
@@ -100,12 +165,12 @@ sealed class MyChatWindow : Form
                     }
                 };
                 core.DocumentTitleChanged+=(sender,ev)=>Text=core.DocumentTitle;
-                core.Navigate(Base);
+                core.Navigate(startUrl);
             }catch(WebView2RuntimeNotFoundException){
                 if(MessageBox.Show("需要 Microsoft Edge WebView2 运行时。打开微软官方下载页吗？","MyChat",MessageBoxButtons.YesNo)==DialogResult.Yes)
                     Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/");
                 Close();
-            }catch(Exception ex){MessageBox.Show(ex.Message,"无法启动 MyChat");Close();}
+            }catch(Exception ex){if(!IsDisposed){MessageBox.Show(ex.Message,"无法启动 MyChat");Close();}}
         };
     }
     [STAThread] static void Main(){

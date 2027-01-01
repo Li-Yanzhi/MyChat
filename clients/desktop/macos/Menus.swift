@@ -41,6 +41,8 @@ extension Desktop {
         command(chat, "添加好友…", "addFriend", "d")
         command(chat, "截图…", "capture", "j")
         command(chat, "发起聊天…", "new", "n")
+        add(chat, "在独立窗口打开", #selector(runCommand(_:)), "o", [.command, .option],
+            target: self).representedObject = "openChatWindow"
         command(chat, "搜索", "search", "f")
         chat.addItem(.separator())
         add(chat, "关闭窗口", #selector(NSWindow.performClose(_:)), "w")
@@ -74,12 +76,14 @@ extension Desktop {
 
     @objc private func runCommand(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
-        showWindow()
+        let target = NSApp.keyWindow?.delegate as? Desktop ?? self
+        target.showWindow()
         switch name {
-        case "zoomIn": web.pageZoom = min(1.6, web.pageZoom + 0.1)
-        case "zoomOut": web.pageZoom = max(0.7, web.pageZoom - 0.1)
-        case "resetZoom": web.pageZoom = 1
-        default: dispatch("mychat", name)
+        case "zoomIn": target.web.pageZoom = min(1.6, target.web.pageZoom + 0.1)
+        case "zoomOut": target.web.pageZoom = max(0.7, target.web.pageZoom - 0.1)
+        case "resetZoom": target.web.pageZoom = 1
+        case "checkUpdates": showWindow(); dispatch("mychat", name)
+        default: target.dispatch("mychat", name)
         }
     }
 }

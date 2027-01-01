@@ -50,7 +50,7 @@ pub async fn handle(
     let h = response.headers_mut();
     let scheme = if dev { "ws" } else { "wss" };
     let policy = format!(
-        "default-src 'none'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data: {scheme}://{host}; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data: {scheme}://{host}; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     h.entry(header::CONTENT_SECURITY_POLICY)
         .or_insert_with(|| policy.parse().unwrap());
@@ -131,6 +131,9 @@ async fn route(
     let Some(action) = path.strip_prefix("/api/") else {
         return serve(req, path).await;
     };
+    if action == "site" && get {
+        return Ok(Json(app.lock().unwrap().site()).into_response());
+    }
     if action == "version" && get {
         return Ok(Json(
             json!({"server":VERSION,"macOS":DESKTOP_VERSION,"windows":DESKTOP_VERSION}),
@@ -175,6 +178,9 @@ async fn route(
         if action == "session" {
             return Ok(Json(json!({"loggedIn":valid})).into_response());
         }
+        if a.in_maintenance(&uid) {
+            return Err(err(503, "服务器维护中，请稍后重试"));
+        }
         if !valid {
             return Err(err(401, "登录已失效，请重新登录"));
         }
@@ -202,6 +208,18 @@ async fn route(
         && let Some(id) = action.strip_prefix("file/")
     {
         return files::download(app, uid, id, req).await;
+    }
+    if action == "files" && get {
+        let result = tokio::task::spawn_blocking(move || {
+            let a = app.lock().unwrap();
+            if !a.valid_session(&uid, &session) {
+                return Err(err(401, "登录已失效，请重新登录"));
+            }
+            a.file_center(&uid)
+        })
+        .await
+        .map_err(internal)??;
+        return Ok(Json(result).into_response());
     }
     if !post {
         return Err(err(405, "不支持此请求方法"));
@@ -235,9 +253,15 @@ async fn route(
     } else {
         params(&bytes)?
     };
+    if action == "fileBatch" {
+        return files::batch(app, uid, session, p).await;
+    }
     let action = action.to_owned();
     let result = tokio::task::spawn_blocking(move || {
         let mut a = app.lock().unwrap();
+        if a.in_maintenance(&uid) {
+            return Err(err(503, "服务器维护中，请稍后重试"));
+        }
         if !a.valid_session(&uid, &session) {
             return Err(err(401, "登录已失效，请重新登录"));
         }
@@ -278,11 +302,15 @@ fn params(bytes: &[u8]) -> ApiResult<Value> {
         let ok = match k.as_str() {
             "handle" | "password" | "code" | "recovery" | "actor" | "id" | "avatar" | "bio"
             | "region" | "gender" | "chat" | "text" | "kind" | "reply" | "file" | "to" | "call"
-            | "type" => v.is_string(),
+            | "type" | "invitecode" => v.is_string(),
             "name" => v.is_null() || v.is_string(),
             "enabled" => v.is_null() || v.is_boolean(),
-            "amount" | "count" => v.as_i64().is_some_and(|n| i32::try_from(n).is_ok()),
-            "members" | "add" | "files" | "audience" | "options" | "ids" => {
+            "merge" => v.is_boolean(),
+            "due" => v.is_i64(),
+            "amount" | "count" | "seconds" | "revision" => {
+                v.as_i64().is_some_and(|n| i32::try_from(n).is_ok())
+            }
+            "members" | "add" | "files" | "audience" | "options" | "ids" | "alsoreply" => {
                 v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
             }
             "acks" => v.as_array().is_some_and(|a| {
@@ -323,6 +351,7 @@ impl App {
             return Err(err(403, "仅限好友或会话成员使用"));
         }
         match action {
+            "fileCleanup" => return self.cleanup_files(uid, p),
             "ack" => {
                 if self.ack(uid, p)? {
                     self.save()?;
@@ -344,7 +373,14 @@ impl App {
         if !valid(s(p, "text"), 16_000) {
             return Err(err(400, "消息请控制在 16000 个字符以内"));
         }
-        let id = s(p, "chat");
+        let id = s(
+            p,
+            if action == "forwardBatch" {
+                "id"
+            } else {
+                "chat"
+            },
+        );
         let index = chat(&self.db, uid, id);
         let len = |a: &App, i: usize| arr(&a.db["chats"][i]["messages"]).len();
         let before = index.map_or(0, |i| len(self, i));
@@ -356,7 +392,8 @@ impl App {
             "friend" | "answerFriend" | "groupCode" | "joinCode" | "previewCode" | "group"
             | "chat" | "edit" | "poll" | "vote" | "closePoll" => self.social(action, uid, p),
             "profile" | "react" | "forwardBatch" | "readPrivacy" | "send" | "revoke" | "post"
-            | "like" | "comment" | "removePost" => self.messaging(action, uid, p),
+            | "like" | "comment" | "removePost" | "editMessage" | "meme" | "schedule"
+            | "remind" | "cancelTask" | "retention" => self.messaging(action, uid, p),
             _ => Err(err(400, "不支持此操作")),
         }?;
         self.save()?;

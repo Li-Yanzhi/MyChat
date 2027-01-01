@@ -11,21 +11,48 @@
   <main>
     <header>
       <div>
-        <p class="eyebrow">MYCHAT · 单实例运维</p>
+        <p class="eyebrow">MYCHAT · 单实例运维 · <span id="role"></span></p>
         <h1>管理后台</h1>
       </div>
       <a href="/">返回聊天</a>
     </header>
+    <nav aria-label="后台导航">
+      <a href="#service-heading">概览</a><a href="#history-heading">资源历史</a>
+      <a href="#users-heading" data-accounts hidden>用户与配额</a>
+      <a href="#settings-heading" data-admin hidden>站点设置</a>
+      <a href="#invite-heading" data-admin hidden>邀请码</a>
+      <a href="#audit-heading" data-admin hidden>审计日志</a>
+    </nav>
     <div class="toolbar">
       <p id="refresh-status" role="status">正在加载…</p>
       <button id="refresh" type="button">立即刷新</button>
     </div>
     <p id="error" role="alert" hidden></p>
+    <p id="alerts" role="alert" hidden></p>
 
     <section aria-labelledby="service-heading">
       <h2 id="service-heading">服务与运行状态</h2>
       <dl id="service" class="cards"></dl>
       <p class="note">CPU 和内存为 MyChat 进程指标；磁盘为数据目录实际所在卷。HTTP 平均耗时不含状态轮询和媒体连接。若数据库写入已停止，请检查存储后重启服务。</p>
+    </section>
+
+    <section aria-labelledby="history-heading">
+      <h2 id="history-heading">资源历史</h2>
+      <div class="toolbar">
+        <label>时间范围 <select id="range"><option value="1">近 1 小时</option><option value="6">近 6 小时</option><option value="24">近 24 小时</option></select></label>
+        <span class="note" id="history-summary"></span>
+      </div>
+      <div class="cards" id="charts"></div>
+      <details>
+        <summary>查看采样明细及历史告警</summary>
+        <div class="table-scroll history">
+          <table>
+            <thead><tr><th>采样时间</th><th>CPU</th><th>内存</th><th>磁盘可用</th><th>请求 / 5xx</th><th>告警</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </details>
+      <p class="note">启用后台后自动每分钟采集，最多保留 24 小时（1440 条）。请求量按采样周期统计，服务重启后重新计数。</p>
     </section>
 
     <section aria-labelledby="application-heading">
@@ -46,8 +73,8 @@
       <p class="note">统计当前保留的消息和已登记的附件，同一文件被多次引用只计算一次存储体积。</p>
     </section>
 
-    <section aria-labelledby="users-heading">
-      <h2 id="users-heading">用户管理</h2>
+    <section aria-labelledby="users-heading" data-accounts hidden>
+      <h2 id="users-heading">用户与存储配额</h2>
       <div class="toolbar">
         <label for="search">按账号、昵称或用户 ID 搜索</label>
         <input id="search" type="search" autocomplete="off">
@@ -55,11 +82,67 @@
       <p id="action-status" role="status"></p>
       <div class="table-scroll" tabindex="0" role="region" aria-label="用户列表">
         <table>
-          <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">状态</th><th scope="col">有效会话</th><th scope="col">操作</th></tr></thead>
+          <thead><tr><th scope="col">账号</th><th scope="col">昵称</th><th scope="col">状态 / 角色</th><th scope="col">有效会话</th><th scope="col">已用 / 配额</th><th scope="col">操作</th></tr></thead>
           <tbody id="users"></tbody>
         </table>
       </div>
+      <p class="note">管理员由服务器环境变量指定。用户管理人员只能停用、启用或登出普通用户；监控员只可查看服务指标与历史。</p>
     </section>
+    <section aria-labelledby="settings-heading" data-admin hidden>
+      <h2 id="settings-heading">站点设置</h2>
+      <form id="settings">
+        <div class="toolbar">
+          <label><input type="checkbox" id="registrationEnabled"> 开放注册</label>
+          <label><input type="checkbox" id="inviteRequired"> 注册必须填写邀请码</label>
+          <label><input type="checkbox" id="maintenance"> 维护模式</label>
+        </div>
+        <p class="note">关闭注册时邀请码也不能注册。维护期间仅管理员可以登录和使用聊天，其他用户的已有会话会暂停。</p>
+        <label>系统公告（公开显示在登录页和聊天页，留空撤下）
+          <textarea id="announcement" rows="3" maxlength="1000"></textarea>
+        </label>
+        <div class="toolbar">
+          <label>默认附件配额（MiB，0 不限）<input type="number" min="0" max="1073741824" step="any" id="defaultQuotaBytes" required></label>
+          <label>CPU 告警 ≥ % <input type="number" id="cpuAlertPercent" min="1" max="100" required></label>
+          <label>可用磁盘告警 ≤ % <input type="number" id="diskFreeAlertPercent" min="1" max="100" required></label>
+        </div>
+        <p class="note">初始个人配额 50 MiB，降低配额不删除已有附件。内存达到可用容量 90%、周期内 5xx 达 5 次、写入停止或容量读取失败时也会告警。</p>
+        <button type="submit">保存站点设置</button> <span id="settings-status" role="status"></span>
+      </form>
+    </section>
+    <section aria-labelledby="invite-heading" data-admin hidden>
+      <h2 id="invite-heading">注册邀请码</h2>
+      <form class="toolbar" id="issue">
+        <label>次数 <input type="number" id="uses" min="1" max="500" value="1" required></label>
+        <label>有效期（小时）<input type="number" id="hours" min="1" max="720" value="24" required></label>
+        <button type="submit">生成邀请码</button>
+      </form>
+      <p class="note">邀请码仅在生成时显示，请立即复制并私下发送。发放新码时自动清理过期和已用完的记录。</p>
+      <div class="toolbar" id="issued" hidden>
+        <label>新邀请码 <input id="code" readonly size="34"></label>
+        <button type="button" id="hide-code">隐藏</button>
+      </div>
+      <div class="table-scroll">
+        <table><thead><tr><th>编号</th><th>到期时间</th><th>剩余 / 总次数</th><th>操作</th></tr></thead><tbody id="invitations"></tbody></table>
+      </div>
+    </section>
+    <section aria-labelledby="audit-heading" data-admin hidden>
+      <h2 id="audit-heading">审计日志</h2>
+      <label>筛选最近 500 条记录 <input type="search" id="audit-search" placeholder="账号、ID 或操作"></label>
+      <div class="table-scroll history">
+        <table><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>目标</th><th>详情</th></tr></thead><tbody id="audit"></tbody></table>
+      </div>
+    </section>
+    <dialog id="access">
+      <form id="edit-access">
+        <h2 id="access-title"></h2>
+        <label>后台权限 <select id="account-role">
+          <option value="user">普通用户</option><option value="monitor">监控员</option><option value="moderator">用户管理人员</option>
+        </select></label>
+        <label>附件配额（MiB） <input type="number" id="quota" step="any" min="0" max="1073741824" placeholder="使用站点默认值"></label>
+        <p class="note">留空使用默认配额，0 表示不限。</p>
+        <div class="toolbar"><button type="submit">保存</button><button id="cancel-access" type="button">取消</button></div>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>

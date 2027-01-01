@@ -1,5 +1,101 @@
 'use strict';
 
+// A fragment carries only the conversation ID. Each window authenticates and
+// loads its own state; the existing IndexedDB/Web Locks outbox stays shared.
+const chatWindowId=/^#chat=(c_[\w-]{32})$/.exec(location.hash)?.[1];
+const chatWindows=new Map();
+function openChatWindow(){
+  const id=current()?.id;
+  if(!active()||!/^c_[\w-]{32}$/.test(id)||!$('#shade').hidden)return toast('请先打开聊天窗口');
+  if(id===chatWindowId)return $compose.focus();
+  if(platform&&newerVersion('1.7.0',appVersion))return toast('请升级客户端后使用独立窗口');
+  if(native)return host('openChatWindow',{id});
+  if(platform==='windows'&&window.chrome?.webview)return window.chrome.webview.postMessage('openChatWindow:'+id);
+  let child=chatWindows.get(id);
+  if(!child||child.closed){
+    child=window.open('/#chat='+id,'_blank','popup,width=690,height=720');
+    if(!child)return toast('无法打开独立窗口，请允许本站弹出窗口');
+    child.opener=null;
+    chatWindows.set(id,child);
+  }else{
+    child.postMessage('focusChatWindow',location.origin);
+  }
+  child.focus();
+}
+actionMap.openChatWindow=openChatWindow;
+actionMap.focusChat=()=>{
+  if(!$('#shade').hidden||!current())return;
+  if(!active())openChat(selected);
+  $compose.focus();
+};
+if(chatWindowId){
+  // Select before setup's first markSeen, without replacing the main
+  // window's saved last conversation or marking a different chat read.
+  const setupWindow=window.setup;
+  window.setup=state=>{
+    if(!state.chats.some(c=>c.id===chatWindowId)){
+      setupWindow(state);
+      return toast('会话已不可用');
+    }
+    document.body.classList.add('detail');
+    setupWindow({...state,prefs:{...state.prefs,last:chatWindowId}});
+    p.last=prefsBase.last=state.prefs?.last;
+    actionMap.focusChat();
+  };
+  actionMap.focusChatWindow=()=>{
+    if(!db||!$('#shade').hidden||!chatBy(chatWindowId))return;
+    if(!active()||selected!==chatWindowId)openChat(chatWindowId);
+    $compose.focus();
+  };
+  window.addEventListener('message',ev=>{
+    if(ev.origin===location.origin&&ev.data==='focusChatWindow')actionMap.focusChatWindow();
+  });
+  new MutationObserver(()=>{
+    document.title=active()&&current()?chatName(current())+' · MyChat':'MyChat';
+  }).observe($('#heading'),{childList:true});
+}
+
+// One receiver per account. Other windows still need non-invite signals
+// for calls they initiated. Closing the receiver hands the lock to a waiter.
+{
+  const receive=window.handleSignals;
+  let receiver=!chatWindowId;
+  const claim=()=>{
+    if(!navigator.locks)return;
+    receiver=false;
+    const controller=new AbortController(),{signal}=controller;
+    window.addEventListener('pagehide',()=>{receiver=false;controller.abort()},{once:true});
+    navigator.locks.request('mychat-incoming-'+db.me,{signal},()=>{
+      receiver=true;
+      return new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+    }).catch(()=>{if(!signal.aborted)receiver=!chatWindowId});
+  };
+  window.addEventListener('pageshow',ev=>{if(ev.persisted&&db)claim()});
+  window.handleSignals=(signals,initial)=>{
+    if(initial)claim();
+    if(initial||receiver)return receive(signals,initial);
+    // Advance the sequence even for skipped invites so taking over the lock
+    // cannot replay an old incoming call from a repeated snapshot.
+    for(const signal of signals)receive([signal],signal.type==='invite');
+  };
+}
+
+document.addEventListener('keydown',ev=>{
+  if(!db||ev.isComposing||ev.keyCode===229||ev.shiftKey||!$('#shade').hidden)return;
+  // Compact desktop windows use the mobile layout but still have a keyboard.
+  if(chatWindowId&&small()&&ev.key==='Enter'&&ev.target===$compose&&!ev.altKey&&
+    (p.sendKey==='enter'||ev.ctrlKey||ev.metaKey)){
+    ev.preventDefault();ev.stopPropagation();
+    if(!ev.repeat)run('send');
+    return;
+  }
+  if(!ev.altKey||ev.ctrlKey===ev.metaKey||ev.getModifierState('AltGraph'))return;
+  const action=({KeyM:'focusChat',KeyF:'search',KeyJ:'capture',KeyO:'openChatWindow'})[ev.code];
+  if(!action)return;
+  ev.preventDefault();ev.stopPropagation();
+  if(!ev.repeat)run(action);
+},true);
+
 // Desktop builds advertise their own version. The website can be released
 // independently and only needs a reload when the installed shell is current.
 function newerVersion(candidate,installed){
@@ -42,6 +138,7 @@ window.addEventListener('mychat-update',({detail})=>{
   clearTimeout(job.timer);
   pendingRelease=null;
   const {version,snooze}=job;
+  if(detail.state==='windowsOpen')return toast('请先关闭独立聊天窗口，再检查更新并重启',5000);
   if(detail.state!=='ready'){
     if(detail.state==='installError')toast('安装失败，请检查安装目录权限并重试',5000);
     else if(job.manual)toast('更新下载或签名验证失败，将自动重试',5000);
@@ -75,6 +172,10 @@ window.addEventListener('mychat-update',({detail})=>{
 });
 let checking,checkedAt=0;
 async function checkUpdates(manual=false){
+  if(chatWindowId){
+    if(manual)toast('请在主窗口检查更新');
+    return;
+  }
   if(!checking){
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),12000);

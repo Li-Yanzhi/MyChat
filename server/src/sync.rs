@@ -43,6 +43,10 @@ pub async fn presence(app: Shared) {
             a.bump();
         }
         a.expire_calls();
+        if let Err(error) = a.run_message_tasks(time) {
+            eprintln!("定时任务写入失败，将在下次检查时重试：{}", error.1);
+        }
+        a.sample_resources();
         if a.next_expiry > 0 && time >= a.next_expiry {
             a.next_expiry = 0;
             a.bump();
@@ -69,6 +73,9 @@ pub async fn poll(
         let _ = tokio::time::timeout(Duration::from_secs(15), rx.changed()).await;
     }
     let mut a = app.lock().unwrap();
+    if a.in_maintenance(uid) {
+        return Err(err(503, "服务器维护中，请稍后重试"));
+    }
     if !a.valid_session(uid, session) {
         return Err(err(401, "登录已失效，请重新登录"));
     }
@@ -89,7 +96,7 @@ pub async fn poll(
 }
 
 impl App {
-    fn prefs(&self, uid: &str) -> ApiResult<String> {
+    pub(crate) fn prefs(&self, uid: &str) -> ApiResult<String> {
         match fs::read_to_string(self.dir.join(format!("prefs-{uid}.json"))) {
             Ok(text) if valid_prefs(text.as_bytes()) => Ok(text),
             Ok(_) => Err(internal("无效的 JSON 对象")),
@@ -194,6 +201,23 @@ impl App {
         let mut state = json!({"epoch":self.epoch,"readPrivate":self.db["readPrivate"][uid]==true,"wallet":wallet,"version":self.version,
             "me":uid,"users":users,"posts":posts,"prefsTag":digest(&prefs),"signals":self.signals_for(uid),"requests":requests});
         state["chats"] = Value::Array(chats);
+        state["messageTasks"] = arr(&self.db["messageTasks"])
+            .iter()
+            .filter(|task| task["owner"] == uid)
+            .cloned()
+            .collect();
+        if let Some(rules) = self.db["retention"].get(uid) {
+            state["retention"] = rules.clone();
+        }
+        state["memeFiles"] = arr(&self.db["memeFiles"][uid])
+            .iter()
+            .filter_map(|v| {
+                let id = v.as_str()?;
+                let file = &self.db["files"][id];
+                (file["owner"] == uid && file["kind"] == "image")
+                    .then(|| json!({"id":id,"name":file["name"]}))
+            })
+            .collect();
         let mut bytes = serde_json::to_vec(&state).map_err(internal)?;
         // Preserve exact preference bytes and avoid recursion when serializing legacy documents.
         bytes.pop();

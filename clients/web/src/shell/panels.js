@@ -1,22 +1,30 @@
 'use strict';
-let onOK,onClose,modalBusy=false,avatarChoice='a1',pickAction,modalKind='';
-function closePop(){$pop.hidden=true;$pop.replaceChildren()}
+let onOK,onClose,modalBusy=false,avatarChoice='a1',pickAction,modalKind='',modalReturn;
+let popReturn;
+function closePop(){
+  if($pop.contains(document.activeElement)&&popReturn?.isConnected)popReturn.focus({preventScroll:true});
+  popReturn=null;$pop.hidden=true;$pop.replaceChildren();
+}
 function closeDrawer(){drawer='';$drawer.hidden=true;$drawer.replaceChildren()}
 function closeModal(){
   if(modalBusy)return;
   $('#shade').hidden=true;$modal.replaceChildren();modalKind='';onOK=null;
   const end=onClose;onClose=null;end?.();
+  if($('#shade').hidden&&modalReturn?.isConnected)modalReturn.focus({preventScroll:true});
+  modalReturn=null;
 }
 function modal(title,content,ok,handler,kind='',cancel='取消'){
   closePop();closeModal();onOK=handler;modalKind=kind;
+  modalReturn=document.activeElement;
   $modal.className='scroll '+kind;
-  $modal.innerHTML=`<div class="dialogTitle drag"><h2>${e(title)}</h2>${btn('dismiss','close','关闭','',18)}</div>
+  $modal.innerHTML=`<div class="dialogTitle drag"><h2 id="dialogHeading">${e(title)}</h2>${btn('dismiss','close','关闭','',18)}</div>
     <div class="dialogBody">${content}</div>
     ${ok?`<div class="actions"><button class="secondary" data-do="dismiss">${cancel}</button><button class="primary" data-do="ok">${e(ok)}</button></div>`:''}`;
   $('#shade').hidden=false;
   hydrate($modal);
   $modal.scrollTop=0;
   if(!small())$modal.querySelector('input:not([type=checkbox]):not([readonly]),textarea')?.focus();
+  if(!$modal.contains(document.activeElement))$modal.querySelector('[data-do=dismiss]').focus({preventScroll:true});
 }
 async function submit(){
   if(modalBusy||!onOK)return;
@@ -35,6 +43,7 @@ function editValue(title,def,max,handler){
   modal(title,`<div class="field"><input id="val" value="${e(def)}" maxlength="${max}"></div>`,'完成',()=>handler($('#val').value.trim()));
 }
 function pop(target,items,extra=''){
+  popReturn=target instanceof HTMLElement?target:document.activeElement;
   $pop.className='scroll '+extra;
   $pop.innerHTML=typeof items==='string'?items:items.filter(Boolean).map(row=>{
     if(row==='-')return '<hr>';
@@ -47,6 +56,7 @@ function pop(target,items,extra=''){
   const left=Math.max(7,Math.min(r.left,window.innerWidth-w-8));
   const top=r.bottom+h+6<window.innerHeight?r.bottom+4:Math.max(6,r.top-h-5);
   Object.assign($pop.style,{left:left+'px',top:top+'px'});
+  if(typeof items!=='string')$pop.querySelector('button')?.focus({preventScroll:true});
 }
 const line=(action,title,right='',id='',cls='')=>`<button class="line ${cls}" data-do="${action}" data-id="${e(id)}"><span>${e(title)}</span>${right||icon('right',15)}</button>`;
 const toggle=(action,title,on,id='')=>line(action,title,`<span role="switch" aria-checked="${!!on}" class="switch ${on?'yes':''}"></span>`,id);
@@ -55,7 +65,9 @@ function settings(){
   const choices=(key,opts)=>`<div class="segment">${opts.map(([id,n])=>`<button class="${p[key]===id?'on':''}" data-do="set" data-id="${key}" data-value="${id}">${n}</button>`).join('')}</div>`;
   modal('设置',`<button class="selfCard" data-do="profile">${avatar(db.me,49)}<span><b>${e(user(db.me).name)}</b><small>编辑头像、昵称和签名</small></span>${icon('right',15)}</button>
     <div class="line"><span>外观</span>${choices('theme',[['system','自动'],['light','浅色'],['dark','深色']])}</div>
-    ${toggle('set','放大文字',p.large,'large')}
+    ${line('appearance','主题色、聊天背景与排版')}
+    ${line('shortcuts','快捷键')}
+    ${line('tasks','定时发送与稍后提醒')}
     ${!small()?`<div class="line"><span>发送快捷键</span>${choices('sendKey',[['enter','Enter'],['cmd','⌘ Enter']])}</div>`:''}
     ${native?toggle('set','新消息通知',p.notify,'notify')+(p.notify?toggle('set','通知显示消息内容',p.showPreview,'showPreview'):''):''}
     ${toggle('hideRead','隐藏我的已读回执',db.readPrivate,'private')}
@@ -67,7 +79,7 @@ function settings(){
 }
 function about(){
   modal('关于 MyChat',`<div class="about"><div class="logo">${icon('chat',41)}</div><h2>MyChat ${e(appVersion||pageVersion)}</h2>
-    <p class="description">云端版本 ${e(pageVersion)} · 数据保存在云端，仅通过加密入口发送的消息采用端到端加密。单文件 10 MB，每人共 50 MB。</p></div>${line('checkUpdates','检查更新')}`);
+    <p class="description">云端版本 ${e(pageVersion)} · 数据保存在云端，仅通过加密入口发送的消息采用端到端加密。单文件 10 MB，个人配额请查看文件中心。</p></div>${line('checkUpdates','检查更新')}`);
 }
 function chooseAvatar(current){
   avatarChoice=current;
@@ -103,19 +115,24 @@ function openDrawer(type){
   const c=current();if(!c)return closeDrawer();
   const top=`<div class="drawerTitle"><span>${type==='history'?'聊天记录':'聊天信息'}</span>${btn('closeDrawer','close','关闭','',18)}</div>`;
   if(type==='history'){
-    $drawer.innerHTML=top+`<div class="field">${icon('search',16)}<input id="historyInput" placeholder="搜索聊天记录" autocomplete="off"></div>
+    const extensions=[...new Set(messages(c).flatMap(m=>m.bundle||[m]).map(fileExtension).filter(Boolean))].sort();
+    $drawer.innerHTML=top+`<div class="field">${icon('search',16)}<input id="historyInput" aria-label="搜索聊天记录" placeholder="搜索聊天记录" autocomplete="off"></div>
     <div class="historyFilters">
       <input id="historyDate" aria-label="日期" type="date">
       <select id="historyFrom" aria-label="发送者"><option value="">所有人</option>${[...new Set([...c.members,...messages(c).map(m=>m.from)])].map(id=>`<option value="${e(id)}">${e(display(id))} ${user(id).handle?'@'+e(user(id).handle):'(已退出)'}</option>`).join('')}</select>
       <button data-do="history">重置</button>
+      ${extensions.length?`<select id="historyExtension" aria-label="文件类型"><option value="">全部文件格式</option>${extensions.map(ext=>`<option>${e(ext)}</option>`).join('')}</select>`:''}
     </div>
     <div class="tabs">${['全部','图片','文件','视频','语音'].map((n,i)=>`<button data-do="filterHistory" data-id="${i}" class="${i?'':'on'}">${n}</button>`).join('')}</div><div class="scroll" id="historyList"></div>`;
-    $('#historyDate').onchange=$('#historyFrom').onchange=$('#historyInput').oninput=filterHistory;filterHistory();$('#historyInput').focus();return;
+    $('.historyFilters').onchange=$('#historyInput').oninput=filterHistory;filterHistory();$('#historyInput').focus();return;
   }
   $drawer.innerHTML=top+`<div class="scroll settingsList"><div class="members">${c.members.map(id=>`<button data-do="person" data-id="${e(id)}">${avatar(id,40)}<small class="label">${e(display(id))}</small></button>`).join('')}
     ${!isSelfChat(c)&&(!isGroup(c)||c.leader===db.me)?`<button data-do="extend" title="添加成员"><i>${icon('plus',22)}</i><small>添加</small></button>`:''}</div>
     ${isGroup(c)?groupOptions(c):!isSelfChat(c)?line('alias','设置备注','',others(c)[0]):''}
     ${line('history','查找聊天记录')}
+    ${line('chatGroup','会话分组',`<span class="label">${e(p.chatGroups[c.id]||'未分组')}</span>`,c.id)}
+    ${line('retention','我发送的消息保留时间',retentionLabel(c.id))}
+    ${line('tasks','定时发送与稍后提醒')}
     ${toggle('pin','置顶聊天',p.pin[c.id],c.id)}
     ${toggle('mute','消息免打扰',p.mute[c.id],c.id)}
     ${line('export','导出聊天记录')}
@@ -123,12 +140,18 @@ function openDrawer(type){
   </div>`;
   hydrate($drawer);
 }
+function fileExtension(m){
+  return m.kind!=='sealed'&&m.name?.match(/\.[a-z0-9]{1,16}$/i)?.[0].toLowerCase();
+}
 function filterHistory(){
   const k=['','image','file','video','voice'][Number($('.tabs .on')?.dataset.id||0)],q=$('#historyInput').value.trim();
   const c=current();
   const from=$('#historyFrom').value,day=$('#historyDate').value;
   const localDay=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
-  $('#historyList').innerHTML=messages(c).reverse().filter(m=>!m.revoked&&(!from||m.from===from)&&(!day||localDay(new Date(m.at))===day)&&(!k||m.kind===k)&&matches(preview(m),q)).map(m=>historyRow(c,m,true)).join('')||empty('暂无相关记录','history');
+  const test=messageSearch(q),ext=$('#historyExtension')?.value;
+  const found=messages(c).reverse().filter(m=>test(m)&&(!from||m.from===from)&&(!day||localDay(new Date(m.at))===day)&&
+    (m.bundle||[m]).some(item=>(!k||item.kind===k)&&(!ext||fileExtension(item)===ext)));
+  $('#historyList').innerHTML=found.map(m=>historyRow(c,m,true)).join('')||empty('暂无相关记录','history');
   hydrate($drawer);
 }
 function userCard(id){
@@ -165,22 +188,25 @@ function pickFriends(existing){
       return ()=>newChat(ids,name,c?.id);
     },'friendPicker');
 }
-function chooseTarget(m){
-  modal('转发给',`<div class="field">${icon('search',16)}<input class="filter" placeholder="搜索会话"></div>
-    <div class="choices scroll">${chats().map(c=>`<button class="checkRow" data-filter="${e(chatName(c))}" data-do="forwardTo" data-id="${e(c.id)}">${chatAvatar(c,34)}<span class="label">${e(chatName(c))}</span></button>`).join('')}</div>`);
-  forwardItem=m;
+function chooseTarget(title,confirm){
+  modal(title,`<div class="field">${icon('search',16)}<input class="filter" aria-label="搜索会话" placeholder="搜索会话"></div>
+    <div class="choices scroll">${chats().map(c=>`<button class="checkRow" data-filter="${e(chatName(c))}" data-target="${e(c.id)}">${chatAvatar(c,34)}<span class="label">${e(chatName(c))}</span></button>`).join('')}</div>`);
+  for(const el of all('#modal [data-target]'))el.onclick=()=>{
+    const chat=chatBy(el.dataset.target);
+    if(!chat)return toast('目标会话已不可用');
+    confirm(chat);
+  };
 }
-let forwardItem;
 function starType(m){return {image:'图片',file:'文件',video:'视频',voice:'语音',text:m.note?'笔记':'聊天记录'}[m.kind]}
 function starList(){
-  return ['全部收藏','聊天记录','图片','视频','文件','语音','笔记'].map((n,i)=>`<button data-do="category" data-id="${n}" class="row compact ${category===n?'sel':''}">${icon(['star','chat','image','camera','folder','mic','edit'][i])}${n}</button>`).join('');
+  return ['全部收藏','聊天记录','图片','视频','文件','语音','笔记'].map((n,i)=>`<button data-do="category" data-id="${n}" class="row compact ${category===n?'sel':''}">${icon(['star','chat','image','camera','folder','mic','edit'][i])}${n}</button>`).join('')+starFolders();
 }
 function renderStars(){
   $('#heading').textContent=category;$('#headtools').innerHTML=btn('note','edit','新建笔记');
-  const items=p.stars.filter(m=>(category==='全部收藏'||starType(m)===category)&&matches(preview(m)+' '+m.source,$search.value.trim()));
+  const items=p.stars.filter(starMatches);
   $body.className='scroll favorites';
   $body.innerHTML=items.map(m=>`<article class="starItem"><div class="starMeta"><span class="label">${e(m.source)}</span> <time>${time(m.starAt)}</time></div>
-    ${bubble(m)}<div class="starTools">${m.note?btn('note','edit','编辑笔记',m.id,17):btn('origin','chat','查看原消息',m.id,17)}
+    ${bubble(m)}<div class="starTools">${starLabels(m)}${m.note?btn('note','edit','编辑笔记',m.id,17):m.chat?btn('origin','chat','查看原消息',m.id,17):''}
       ${btn('forwardStar','forward','转发',m.id,17)}${btn('unstar','trash','取消收藏',m.id,17)}</div></article>`).join('')||empty('暂无收藏，右键消息可添加收藏','star');
 }
 function writeNote(id){

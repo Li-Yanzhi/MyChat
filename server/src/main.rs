@@ -27,7 +27,7 @@ use std::{
 use storage::Storage;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const DESKTOP_VERSION: &str = "1.6.0";
+const DESKTOP_VERSION: &str = "1.7.0";
 type Shared = Arc<Mutex<App>>;
 type ApiResult<T> = Result<T, ApiError>;
 
@@ -132,6 +132,7 @@ struct App {
     last_seen: HashMap<String, i64>,
     limits: HashMap<String, (i64, usize)>,
     next_expiry: i64,
+    next_message_expiry: i64,
     calls: calls::Calls,
     ops: admin::Operations,
 }
@@ -279,11 +280,18 @@ async fn run() -> anyhow::Result<()> {
         last_seen: HashMap::new(),
         limits: HashMap::new(),
         next_expiry: 0,
+        next_message_expiry: 0,
         calls: Default::default(),
         ops,
     }));
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     push::start(app.clone())?;
+    {
+        let mut a = app.lock().unwrap();
+        a.run_message_tasks(now())
+            .map_err(|error| anyhow::anyhow!(error.1))?;
+        a.sample_resources();
+    }
     tokio::spawn(sync::presence(app.clone()));
     let router = axum::Router::new().fallback(http::handle).with_state(app);
     println!("MyChat ready {host} {bind}:{port}");

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import WebKit
 import UserNotifications
 
@@ -7,6 +8,13 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let home = URL(string:serverURL)!
     private(set) var window: NSWindow!
     private(set) var web: WKWebView!
+    private weak var primary: Desktop?
+    private var chatID: String?
+    private var chats = [String: Desktop]()
+    private var hotKeys = [EventHotKeyRef]()
+    private var hotKeyHandler: EventHandlerRef?
+    private var pendingCommand: String?
+    private var titleObservation: NSKeyValueObservation?
     private let updater=MacUpdater()
     private var captureTask: Process?
     var downloads = [ObjectIdentifier: (working: URL, final: URL)]()
@@ -16,7 +24,16 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
+        createWindow()
+#if !SMOKE_TEST
+        registerHotKeys()
+        UNUserNotificationCenter.current().delegate = self
+#endif
+    }
+
+    private func createWindow() {
         let config = WKWebViewConfiguration()
+        if let primary { config.websiteDataStore = primary.web.configuration.websiteDataStore }
 #if SMOKE_TEST
         config.websiteDataStore = .nonPersistent()
 #endif
@@ -31,11 +48,14 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         web.underPageBackgroundColor = .windowBackgroundColor
 
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1100, height: 760)
-        let frame = NSRect(x: 0, y: 0, width: min(1100, visible.width), height: min(760, visible.height))
+        let frame = NSRect(x: 0, y: 0, width: min(chatID == nil ? 1100 : 690, visible.width), height: min(760, visible.height))
         window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable, .closable, .miniaturizable],
                             backing: .buffered, defer: false)
         window.title = "MyChat"
-        window.contentMinSize = NSSize(width: 840, height: 560)
+        window.contentMinSize = chatID == nil ? NSSize(width: 840, height: 560) : NSSize(width: 450, height: 500)
+        titleObservation = web.observe(\.title) { [weak self] view, _ in
+            self?.window.title = view.title ?? "MyChat"
+        }
         window.contentView = web
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -49,14 +69,73 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.finishTest(false, "Native test timed out")
         }
 #else
-        window.setFrameAutosaveName("MyChatMainWindow")
+        if chatID == nil { window.setFrameAutosaveName("MyChatMainWindow") }
         showWindow()
-        UNUserNotificationCenter.current().delegate = self
 #endif
         loadHome()
     }
 
+    private func openChat(_ id: String) {
+        if let child = chats[id] {
+            child.showWindow()
+            child.dispatch("mychat", "focusChatWindow")
+            return
+        }
+        let child = Desktop()
+        child.primary = self
+        child.chatID = id
+        chats[id] = child
+        child.createWindow()
+    }
+
+    private func registerHotKeys() {
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var key = EventHotKeyID()
+            guard let event, GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID), nil, numericCast(MemoryLayout<EventHotKeyID>.size), nil, &key) == noErr,
+                key.signature == 0x4D594348 else { return OSStatus(eventNotHandledErr) }
+            let id = Int(key.id)
+            DispatchQueue.main.async {
+                guard let desktop = NSApp.delegate as? Desktop else { return }
+                let target = NSApp.keyWindow?.delegate as? Desktop ?? desktop
+                switch id {
+                case kVK_ANSI_J: target.activate("capture")
+                case kVK_ANSI_O: target.activate("openChatWindow")
+                case kVK_ANSI_F: desktop.activate("search")
+                default: desktop.activate("focusChat")
+                }
+            }
+            return noErr
+        }, 1, &event, nil, &hotKeyHandler)
+        guard result == noErr else { return }
+        for code in [kVK_ANSI_M, kVK_ANSI_F, kVK_ANSI_J, kVK_ANSI_O] {
+            var ref: EventHotKeyRef?
+            let key = EventHotKeyID(signature: 0x4D594348, id: UInt32(code))
+            if RegisterEventHotKey(UInt32(code), UInt32(cmdKey | optionKey), key,
+                                   GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+                hotKeys.append(ref)
+            }
+        }
+    }
+
+    private func activate(_ command: String) {
+        showWindow()
+        // Activation from another app may complete asynchronously. Keep
+        // capture and window creation behind the key-window check.
+        if window.isKeyWindow { dispatch("mychat", command) }
+        else { pendingCommand = command }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let command = pendingCommand {
+            pendingCommand = nil
+            dispatch("mychat", command)
+        }
+    }
+
     @objc func showWindow() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         if #available(macOS 14, *) { NSApp.activate() }
@@ -69,13 +148,27 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if chatID != nil { return true }
         sender.orderOut(nil)
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
+    func windowWillClose(_ notification: Notification) {
+        guard let chatID else { return }
+        detach()
+        primary?.chats.removeValue(forKey: chatID)
+    }
+
+    private func detach() {
         if let task = captureTask, task.isRunning { task.terminate() }
         web.configuration.userContentController.removeScriptMessageHandler(forName: "host")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for ref in hotKeys { UnregisterEventHotKey(ref) }
+        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+        for child in chats.values { child.detach() }
+        detach()
     }
 
 #if SMOKE_TEST
@@ -86,7 +179,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
 #endif
 
     func loadHome() {
-        web.load(URLRequest(url: home, cachePolicy: .reloadIgnoringLocalCacheData))
+        var target = URLComponents(url: home, resolvingAgainstBaseURL: false)!
+        if let chatID { target.fragment = "chat=" + chatID }
+        web.load(URLRequest(url: target.url!, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     func owned(_ url: URL?) -> Bool {
@@ -137,7 +232,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func notify(_ title: String, _ body: String) {
-        guard !window.isKeyWindow else { return }
+        guard primary == nil, !NSApp.isActive else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             guard allowed else { return }
@@ -158,8 +253,16 @@ extension Desktop: WKScriptMessageHandler {
               let payload = message.body as? [String: Any], let action = payload["action"] as? String else { return }
         let text = payload["text"] as? String ?? ""
         switch action {
+        case "openChatWindow":
+            guard window.isKeyWindow, let id = payload["id"] as? String,
+                  id.range(of: #"\Ac_[a-zA-Z0-9_-]{32}\z"#, options: .regularExpression) != nil else { return }
+            (primary ?? self).openChat(id)
         case "prepareUpdate","installUpdate":
-            if let version=payload["version"] as? String {
+            if primary == nil, let version=payload["version"] as? String {
+                if action == "installUpdate", !chats.isEmpty {
+                    dispatch("mychat-update", ["state":"windowsOpen", "version":version])
+                    return
+                }
                 updater.request(version,install:action=="installUpdate",from:self)
             }
         case "copy":
@@ -167,6 +270,7 @@ extension Desktop: WKScriptMessageHandler {
             NSPasteboard.general.setString(text, forType: .string)
         case "capture": screenshot(payload["id"] as? String ?? "")
         case "badge":
+            guard primary == nil else { return }
             let count = payload["count"] as? Int ?? 0
             NSApp.dockTile.badgeLabel = count > 0 ? (count > 99 ? "99+" : String(count)) : nil
         case "notify":

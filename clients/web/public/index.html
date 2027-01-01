@@ -17,6 +17,7 @@
   <script defer src="/relay.js"></script>
   <script defer src="/calls.js"></script>
   <link rel="stylesheet" href="/cloud.css">
+  <link rel="stylesheet" href="/site.css">
   <script defer src="/cloud.js"></script>
   <link rel="stylesheet" href="/points.css">
   <script defer src="/points.js"></script>
@@ -24,6 +25,11 @@
   <link rel="stylesheet" href="/social.css">
   <script defer src="/social.js"></script>
   <script defer src="/sync.js"></script>
+  <link rel="stylesheet" href="/files.css">
+  <script defer src="/files.js"></script>
+  <link rel="stylesheet" href="/message-tools.css">
+  <script defer src="/message-tools.js"></script>
+  <script defer src="/selection.js"></script>
   <script defer src="/privacy.js"></script>
   <script defer src="/meeting.js"></script>
   <link rel="stylesheet" href="/memes.css">
@@ -32,29 +38,37 @@
 <body>
 <div id="start"><div class="spinner"></div></div>
 <main id="app" hidden>
-  <nav id="rail"></nav>
+  <nav id="rail" aria-label="主导航"></nav>
   <section id="side">
     <div class="sidehead drag"><div class="searchbox"><i id="glass"></i><input id="search" placeholder="搜索" autocomplete="off" spellcheck="false" aria-label="搜索"><button id="cancelSearch" aria-label="取消搜索" data-do="clearSearch" hidden>×</button></div><button class="plus" data-do="add" aria-label="添加"></button></div>
+    <div class="siteNotice mobileNotice" role="status" hidden></div>
+    <div id="chatFilters" hidden></div>
     <div id="list" class="scroll"></div>
     <div id="resizeSide" class="resize"></div>
   </section>
   <section id="main">
     <header class="drag"><button id="back" data-do="back" aria-label="返回"></button><div id="heading"></div><div id="headtools"></div></header>
+    <div class="siteNotice" role="status" hidden></div>
     <div id="body" class="scroll"></div>
-    <div id="newNotice" hidden></div>
+    <div id="newNotice" role="status" hidden></div>
     <footer id="editor" hidden>
       <div id="resize" class="resize"></div>
       <div id="toolbar"></div>
       <div id="quoted" hidden></div>
       <textarea id="compose" maxlength="16000" aria-label="消息" spellcheck="false"></textarea>
       <div id="sendrow"><button id="outbox" data-do="outbox" hidden></button><span id="keyTip"></span><button id="send" data-do="send">发送</button></div>
+      <div id="selectionBar" role="group" aria-label="所选消息操作" hidden>
+        <div class="selectionStatus"><strong id="selectionCount" role="status"></strong><span id="selectionHint"></span><button class="link" data-do="cancelSelection">取消</button></div>
+        <div class="selectionActions"></div>
+      </div>
     </footer>
     <aside id="drawer" hidden></aside>
     <div id="drop" hidden>松开以发送文件</div>
   </section>
 </main>
+<div id="selectionBox" aria-hidden="true" hidden></div>
 <div id="disconnected" hidden>连接已断开，正在重试…</div>
-<div id="shade" hidden><section id="modal" role="dialog" aria-modal="true" class="scroll"></section></div>
+<div id="shade" hidden><section id="modal" role="dialog" aria-modal="true" aria-labelledby="dialogHeading" class="scroll"></section></div>
 <div id="pop" hidden></div><div id="toast" role="status" hidden></div>
 <input type="file" id="picker" hidden multiple>
 </body>

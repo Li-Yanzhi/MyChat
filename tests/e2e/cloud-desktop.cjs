@@ -68,8 +68,13 @@ async function main(){
     await p.click('.authSubmit');
     await p.waitForSelector('[data-do=capture]');
     assert.equal(await p.locator('[data-do=invite],[data-do=join],[data-do=demo],[data-do=cloudWindow]').count(),0);
+    if(desktop){
+      await p.click('[data-do=popChat]');
+      assert.match(await p.locator('#toast').innerText(),/升级客户端/);
+    }
     for(const send of [false,true]){
-      await p.click('[data-do=capture]');
+      if(send)await p.click('[data-do=capture]');
+      else await p.keyboard.press((platform==='Mac'?'Meta':'Control')+'+Alt+j');
       if(!desktop){
         const canvas=p.locator('.cropStage canvas');
         await canvas.waitFor();const b=await canvas.boundingBox();
@@ -90,10 +95,14 @@ async function main(){
     assert.equal(await p.locator('#modal [data-do=checkUpdates]').count(),1);
     assert.doesNotMatch(await p.locator('#modal').innerText(),/局域网|本地示例/);
     console.log('PASS',platform,'login gate, version check, screenshot preview, cancel, send and settings');
+    if(!desktop){
+      await p.keyboard.press('Escape');
+      await require('./desktop-windows.cjs')(browser,p,url,errors);
+    }
     await p.close();
   }
   for(const platform of ['Mac','Windows']){
-    const p=await browser.newPage({userAgent:'Mozilla/5.0 MyChat'+platform+'/1.6.0'});
+    const p=await browser.newPage({userAgent:'Mozilla/5.0 MyChat'+platform+'/1.7.0'});
     p.setDefaultTimeout(8000);
     p.on('pageerror',e=>errors.push(e.message));
     await p.addInitScript(platform=>{
@@ -101,10 +110,10 @@ async function main(){
       if(platform==='Mac')window.webkit={messageHandlers:{host:{postMessage:m=>window.commands.push(m.action+':'+m.version)}}};
       else (window.chrome||={}).webview={postMessage:m=>window.commands.push(m)};
     },platform);
-    await p.route('**/api/version',r=>r.fulfill({json:{server:'1.6.0',macOS:'1.7.0',windows:'1.7.0'}}));
+    await p.route('**/api/version',r=>r.fulfill({json:{server:'1.7.0',macOS:'1.8.0',windows:'1.8.0'}}));
     await p.goto(url);
-    const report=state=>p.evaluate(state=>window.dispatchEvent(new CustomEvent('mychat-update',{detail:{version:'1.7.0',state}})),state);
-    await p.waitForFunction(()=>commands.includes('prepareUpdate:1.7.0'));
+    const report=state=>p.evaluate(state=>window.dispatchEvent(new CustomEvent('mychat-update',{detail:{version:'1.8.0',state}})),state);
+    await p.waitForFunction(()=>commands.includes('prepareUpdate:1.8.0'));
     const prompt=p.locator('#updatePrompt');
     assert.equal(await prompt.count(),0);
     await report('failed');
@@ -120,10 +129,10 @@ async function main(){
     await report('ready');
     await p.evaluate(()=>{conference={}});
     await prompt.locator('.primary').click();
-    assert.equal(await p.evaluate(()=>commands.includes('installUpdate:1.7.0')),false);
+    assert.equal(await p.evaluate(()=>commands.includes('installUpdate:1.8.0')),false);
     await p.evaluate(()=>{conference=null});
     await prompt.locator('.primary').click();
-    assert.equal(await p.evaluate(()=>commands.filter(c=>c==='installUpdate:1.7.0').length),1);
+    assert.equal(await p.evaluate(()=>commands.filter(c=>c==='installUpdate:1.8.0').length),1);
     console.log('PASS',platform,'automatic prepare, failure, ready, defer, meeting guard, restart');
     await p.close();
   }

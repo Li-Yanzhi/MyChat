@@ -99,7 +99,8 @@ async function main(){
   await a.fill('#compose','第二条');await a.click('#send');
   await a.waitForFunction(()=>current().messages.length===2);
   const context=async (p,op)=>{await p.locator('.message .bubble').last().click({button:'right'});await menu(p,op)};
-  await context(a,'batch');await a.locator('.batchList input').first().check();await ok(a);
+  await context(a,'batch');await a.locator('.messageCheck').first().click();
+  await a.click('[data-do=forwardSelected]');
   await a.locator('#modal [data-target]').filter({hasText:'文件传输助手'}).click();await ok(a);
   await a.waitForFunction(()=>db.chats.find(isSelfChat).messages.length===2);
   await context(a,'react');await a.click('.faceBar [data-face="👍"]');
@@ -115,6 +116,38 @@ async function main(){
   await a.fill('#historyDate','');await a.locator('#historyList').filter({hasText:'第二条'}).waitFor();
   if(!live)await a.screenshot({path:'build/social.png'});
   await a.click('[data-do=closeDrawer]');
+  await context(a,'editMessage');await a.fill('.messageInput','中文分词和消息检索');await ok(a);
+  await b.click('#body [data-do=revisions]');
+  assert.match(await b.innerText('#modal'),/第二条/);await close(b);
+  await b.fill('#search','检索 中文');
+  await b.locator('#list [data-do=jump]').filter({hasText:'中文分词'}).click();
+  await context(b,'thread');await b.fill('#discussionText','讨论回复');await ok(b);
+  await a.click('#body [data-do=thread]');
+  assert.match(await a.innerText('#discussion'),/讨论回复/);await close(a);
+  await context(a,'batch');await a.locator('.messageCheck').first().click();
+  await a.click('[data-do=mergeSelected]');
+  await a.locator('#modal [data-target]').filter({hasText:'文件传输助手'}).click();await ok(a);
+  await choose(a,'文件传输助手');await a.click('#body [data-do=bundle]');
+  assert.match(await a.innerText('#modal'),/讨论回复/);await close(a);
+  await b.fill('#compose','跳到首条未读');await b.click('#send');
+  await a.click('#chatFilters [data-do=jumpUnread]');
+  await a.locator('#body .message.flash').filter({hasText:'跳到首条未读'}).waitFor();
+  await context(a,'remind');await ok(a);
+  await a.click('[data-do=schedule]');await a.fill('.messageInput','定时内容');await ok(a);
+  await a.click('[data-do=details]');await a.click('#drawer [data-do=tasks]');
+  assert.match(await a.innerText('#modal'),/定时内容/);
+  for(let n=1;n>=0;n--){
+    await a.locator('[data-do=cancelTask]').first().click();
+    await a.waitForFunction(n=>db.messageTasks.length===n,n);
+  }
+  await close(a);
+  await a.click('#drawer [data-do=chatGroup]');await a.fill('#groupName','活动');await ok(a);
+  await a.click('#chatFilters [data-id=活动]');
+  assert.equal(await a.locator('#list [data-do=chat]').count(),1);
+  await a.click('#rail [data-do=menu]');await menu(a,'settings');await act(a,'appearance');
+  await a.selectOption('#density','compact');await a.selectOption('#wallpaper','dots');await ok(a);
+  await a.waitForFunction(()=>document.documentElement.dataset.density==='compact');
+  console.log('PASS edits, Chinese multi-term search, thread, merged forwarding, unread jump, tasks, groups and appearance');
   const other=await browser.newPage();
   await post(other,'login',{handle:a.handle,password:a.pw});await other.goto(url);await other.waitForSelector('#app:not([hidden])');
   await a.click('#rail [data-do=menu]');await menu(a,'settings');await act(a,'devices');

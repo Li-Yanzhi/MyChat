@@ -2,6 +2,11 @@ import AppKit
 import WebKit
 
 extension Desktop: WKNavigationDelegate, WKUIDelegate {
+    private func pdfPreview(_ url: URL?) -> Bool {
+        guard let url, owned(url), url.query == "preview=1" else { return false }
+        return url.path.range(of: #"\A/api/file/f_[a-zA-Z0-9_-]{32}\z"#, options: .regularExpression) != nil
+    }
+
 #if SMOKE_TEST
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         smoke.run(self)
@@ -14,14 +19,18 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
             let ownBlob = url.scheme == "blob" && owned(URL(string: String(url.absoluteString.dropFirst(5))))
             return decisionHandler((ownBlob || owned(url)) ? .download : .cancel)
         }
-        // Allow the production home page only in the main frame.
-        let allow = owned(url) && url.path == "/" && action.targetFrame?.isMainFrame == true
+        let allow = (owned(url) && url.path == "/" && action.targetFrame?.isMainFrame == true)
+            || (action.targetFrame?.isMainFrame == false && pdfPreview(url))
         decisionHandler(allow ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        guard owned(response.response.url), response.isForMainFrame else { return decisionHandler(.cancel) }
+        guard owned(response.response.url) else { return decisionHandler(.cancel) }
+        if !response.isForMainFrame {
+            let allowed = pdfPreview(response.response.url) && response.response.mimeType == "application/pdf"
+            return decisionHandler(allowed && response.canShowMIMEType ? .allow : .cancel)
+        }
         decisionHandler(response.canShowMIMEType ? .allow : .download)
     }
 
@@ -50,10 +59,12 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
         alert.messageText = "暂时无法连接 MyChat 云端"
         alert.informativeText = "请检查网络连接后重试。"
         alert.addButton(withTitle: "重试")
-        alert.addButton(withTitle: "退出")
+        let isMain = NSApp.delegate === self
+        alert.addButton(withTitle: isMain ? "退出" : "关闭窗口")
         alert.beginSheetModal(for: window) { [weak self] result in
             if result == .alertFirstButtonReturn { self?.loadHome() }
-            else { NSApp.terminate(nil) }
+            else if isMain { NSApp.terminate(nil) }
+            else { self?.window.close() }
         }
 #endif
     }

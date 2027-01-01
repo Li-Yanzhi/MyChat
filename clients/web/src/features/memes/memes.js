@@ -38,10 +38,14 @@ async function showMemes(manage=false){
     keys=await memeOp(actor,'readonly',(s,key)=>s.getAllKeys(IDBKeyRange.bound(key(''),key('\uffff'))));
   }catch{toast('本机图库不可用，仍可发送内置 Meme')}
   if(db?.me!==actor||!active()||!$pop.hidden)return;
-  pop(anchor,faceTabs(true)+`<div class="myMemes"></div><div class="memeTitle">内置精选</div><div class="memeGrid">${tiles}</div>`,'emojiPanel memePanel'+(keys.length?' hasCustom':''));
+  const synced=db.memeFiles||[];
+  pop(anchor,faceTabs(true)+`<div class="myMemes"></div><div class="memeTitle">内置精选</div><div class="memeGrid">${tiles}</div>`,'emojiPanel memePanel'+(keys.length||synced.length?' hasCustom':''));
   const area=$('.myMemes');
-  if(!keys.length){area.textContent='添加的 Meme 仅保存在此设备，点击图片即可发送';return}
-  area.innerHTML=`<div class="memeTitle">我的 Meme · 本机<button data-do="${manage?'memes':'manageMemes'}">${manage?'完成':'管理'}</button></div><div class="memeGrid"></div>`;
+  if(!keys.length&&!synced.length){area.textContent='添加的 Meme 默认仅保存在此设备，可在管理中开启跨设备同步';return}
+  area.innerHTML=`<div class="memeTitle">我的 Meme${keys.length?`<button data-do="syncMemes">同步本机图库</button>`:''}<button data-do="${manage?'memes':'manageMemes'}">${manage?'完成':'管理'}</button></div>
+    ${synced.length?`已同步<div class="memeGrid">${synced.map(({id,name})=>`<button data-do="${manage?'removeCloudMeme':'sendCloudMeme'}" data-id="${e(id)}" title="${e((manage?'从所有设备移除 ':'发送 ')+name)}"><img alt="${e(name)}" ${src(id)}>${manage?'<span>×</span>':''}</button>`).join('')}</div>`:''}
+    ${keys.length?'仅本机<div class="memeGrid"></div>':''}`;
+  hydrate(area);
   const grid=area.lastElementChild;
   for(const [,id] of keys.reverse()){
     const file=await memeOp(actor,'readonly',(s,key)=>s.get(key(id)));
@@ -55,6 +59,28 @@ async function showMemes(manage=false){
 }
 actionMap.memes=()=>showMemes();
 actionMap.manageMemes=()=>showMemes(true);
+actionMap.syncMemes=()=>{
+  const actor=db.me;
+  ask('同步本机图库','本机自定义 Meme 将上传至你的服务器并占用个人配额，成功后改用所有设备共享的图库。','同步',async()=>{
+    const keys=await memeOp(actor,'readonly',(s,key)=>s.getAllKeys(IDBKeyRange.bound(key(''),key('\uffff'))));
+    try{
+      for(const [,id] of keys){
+        const picture=await memeOp(actor,'readonly',(s,key)=>s.get(key(id)));
+        if(!picture)continue;
+        const form=new FormData();form.append('file',picture,picture.name);
+        const uploaded=await api('upload',form,{headers:{'X-MyChat-Actor':actor,'X-MyChat-Request':id}});
+        await api('meme',{actor,file:uploaded.id,enabled:true});
+        await memeOp(actor,'readwrite',(s,key)=>s.delete(key(id)));
+      }
+    }finally{await refresh()}
+    return ()=>showMemes();
+  });
+};
+actionMap.removeCloudMeme=id=>ask('移除已同步的 Meme','将从所有设备的图库移除，不撤回已发消息。','移除',async()=>{
+  await api('meme',{actor:db.me,file:id,enabled:false});await refresh();
+  return ()=>showMemes(true);
+});
+actionMap.sendCloudMeme=id=>enqueue(selected,{text:'',kind:'image',file:id});
 actionMap.addMeme=()=>{
   const actor=db.me;
   pick('image/png,image/jpeg,image/webp,image/gif',true,async files=>{

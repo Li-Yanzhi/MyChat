@@ -189,24 +189,6 @@ actionMap.mentionPerson=id=>{
 };
 
 
-actionMap.batch=id=>{
-  const c=current(),items=messages(c).filter(m=>!m.revoked&&['text','image','file','voice','video'].includes(m.kind));
-  modal('多选转发',`<p class="description">按原顺序逐条发送，最多 30 条</p><div class="scroll batchList">${items.map(m=>`<label class="checkRow"><input type="checkbox" value="${e(m.id)}" ${m.id===id?'checked':''}><span class="label"><small>${e(display(m.from))} · ${time(m.at,true)}</small>${e(preview(m))}</span></label>`).join('')}</div>`,'下一步',()=>{
-    const ids=all('.batchList input:checked').map(el=>el.value);
-    if(!ids.length||ids.length>30)throw new Error('请选择 1 至 30 条消息');
-    return ()=>{
-      modal('转发 '+ids.length+' 条消息给',chats().map(t=>`<button type="button" class="checkRow" data-target="${e(t.id)}">${chatAvatar(t,34)}<span class="label">${e(chatName(t))}</span></button>`).join(''));
-      for(const el of all('#modal [data-target]'))el.onclick=()=>{
-        const target=el.dataset.target;
-        ask('转发给 '+chatName(chatBy(target)),'确认逐条发送这 '+ids.length+' 条消息？','发送',async()=>{
-          await api('forwardBatch',{chat:c.id,id:target,ids});await refresh();toast('已转发 '+ids.length+' 条消息');
-        });
-      };
-    };
-  });
-  $('.batchList input:checked')?.scrollIntoView({block:'center'});
-};
-
 const faces=['👍','❤️','😂','😮','👏','🎉'];
 function reactions(m){
   if(!m.reactions)return '';

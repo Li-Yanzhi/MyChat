@@ -12,7 +12,7 @@ static class Setup {
     static string Exe=Path.Combine(Dir,"MyChat.exe");
     static string Link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"MyChat.lnk");
     static string Tool=Path.Combine(Dir,"MyChat-Setup.exe");
-    static bool Confirm(string text) => MessageBox.Show(text,"MyChat 1.6", MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
+    static bool Confirm(string text) => MessageBox.Show(text,"MyChat 1.7.0", MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
     static void Update(int pid){
         // Capture the running install location before waiting for its files to unlock.
         string target;
@@ -88,7 +88,7 @@ static class Setup {
             if(!String.Equals(Application.ExecutablePath,Tool,StringComparison.OrdinalIgnoreCase)) File.Copy(Application.ExecutablePath,Tool,true);
             using(var key=Registry.CurrentUser.CreateSubKey(Key)){
                 key.SetValue("DisplayName","MyChat");
-                key.SetValue("DisplayVersion","1.6.0");
+                key.SetValue("DisplayVersion","1.7.0");
                 key.SetValue("DisplayIcon",Exe);
                 key.SetValue("UninstallString","\""+Tool+"\" /uninstall");
             }

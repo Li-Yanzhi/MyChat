@@ -25,6 +25,36 @@ Object.assign(actionMap,{
     clearTimeout(saveTimer);await save(0);await api('logout',{});location.replace('/');
   })
 });
+let sitePolicy={registrationEnabled:true},sitePending=false;
+function showSitePolicy(){
+  const {maintenance,announcement,registrationEnabled,inviteRequired}=sitePolicy;
+  const notice=[maintenance?'服务器维护中，暂时仅限管理员使用。':'',announcement?'系统公告 · '+announcement:''].filter(Boolean).join('\n');
+  document.body.classList.toggle('siteMaintenance',!!maintenance);
+  for(const panel of all('.siteNotice')){
+    if(panel.textContent!==notice)panel.textContent=notice;
+    panel.hidden=!notice;
+  }
+  const signup=$('#signup');
+  if(!signup)return;
+  signup.disabled=maintenance||!registrationEnabled;
+  signup.textContent=signup.disabled?'暂停注册':'注册';
+  if(signup.disabled&&signup.classList.contains('chosen'))$('#signin').click();
+  $('#inviteLabel').hidden=!(inviteRequired&&signup.classList.contains('chosen'));
+  $('#inviteCode').required=!$('#inviteLabel').hidden;
+}
+async function refreshSite(){
+  if(sitePending)return;
+  sitePending=true;
+  try{
+    sitePolicy=await api('site');
+    showSitePolicy();
+  }catch{/* Keep the last notice while reconnecting. */}
+  finally{sitePending=false}
+}
+window.addEventListener('DOMContentLoaded',refreshSite);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshSite()});
+setInterval(()=>{if(!document.hidden)refreshSite()},15000);
+
 function cloudLogin(){
   const box=$('#start');
   box.className='welcome';
@@ -34,10 +64,12 @@ function cloudLogin(){
     <div class="helloMsg"><img src="/art/a2.svg" alt=""><span>周末一起去看海吗？</span></div>
     <div class="helloMsg replyMsg"><span>好呀，四点见！☀️</span><img src="/art/a1.svg" alt=""></div></div>
     <section class="loginPane"><div class="loginInside">
+      <div class="siteNotice" role="status" hidden></div>
       <div class="authModes"><button id="signin">登录</button><button id="signup">注册</button></div>
       <form id="accountForm">
         <label>MyChat 账号<input id="handle" name="username" maxlength="24" required autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="请输入账号"></label>
         <label id="nameLabel" hidden>昵称<input id="displayName" maxlength="40" autocomplete="nickname" placeholder="选填，默认使用账号"></label>
+        <label id="inviteLabel" hidden>注册邀请码<input id="inviteCode" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="请输入管理员发放的邀请码"></label>
         <label>密码<input id="password" name="password" required type="password" autocomplete="current-password" minlength="10" maxlength="96" placeholder="请输入密码"></label>
         <label id="factorLabel" hidden>动态验证码或恢复码<input id="factor" autocomplete="one-time-code" maxlength="48"></label>
         <div id="authError" role="alert"></div><button class="authSubmit" type="submit">登录网页版</button>
@@ -62,6 +94,7 @@ function cloudLogin(){
     $('#password').autocomplete=create?'new-password':'current-password';
     $('.authSubmit').textContent=create?'注册并登录':'登录';
     $('#authError').textContent='';
+    showSitePolicy();
   }
   $('#signin').onclick=()=>mode(false);$('#signup').onclick=()=>mode(true);
   mode(location.search.includes('register'));
@@ -70,10 +103,12 @@ function cloudLogin(){
     const button=$('.authSubmit');if(button.disabled)return;
     button.disabled=true;$('#authError').textContent='';
     try{
-      await api(reset?'reset':register?'register':'login',{code:$('#factor').value.trim(),recovery:$('#factor').value.trim(),handle:$('#handle').value,password:$('#password').value,name:register?$('#displayName').value:''});
+      await api(reset?'reset':register?'register':'login',{code:$('#factor').value.trim(),recovery:$('#factor').value.trim(),
+        handle:$('#handle').value,password:$('#password').value,name:register?$('#displayName').value:'',
+        inviteCode:register?$('#inviteCode').value.trim():''});
       $('#password').value='';
       const state=await api('state');setup(state);box.replaceChildren();
-    }catch(err){if(err.status===401)$('#factorLabel').hidden=false;$('#authError').textContent=err.message||'连接失败，请重试'}
+    }catch(err){if(err.status===401)$('#factorLabel').hidden=false;if(err.status===403||err.status===503)refreshSite();$('#authError').textContent=err.message||'连接失败，请重试'}
     finally{button.disabled=false}
   };
 }

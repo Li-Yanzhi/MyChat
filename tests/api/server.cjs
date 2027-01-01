@@ -288,9 +288,9 @@ test('desktop updates advertise the release and serve only the approved download
 
   await serve(dir,async()=>{
     const release=await client().request('version');
-    assert.deepEqual(release,{server:'1.6.0',macOS:'1.6.0',windows:'1.6.0'});
+    assert.deepEqual(release,{server:'1.7.0',macOS:'1.7.0',windows:'1.7.0'});
     assert.deepEqual(await (await fetch(url+'healthz')).json(),{status:'ok',version:release.server});
-    assert.match(await (await fetch(url)).text(),/<meta name="mychat-version" content="1\.6\.0">/);
+    assert.match(await (await fetch(url)).text(),/<meta name="mychat-version" content="1\.7\.0">/);
     for(const [name,bytes] of contents){
       const response=await fetch(url+'downloads/'+name);
       assert.equal(response.status,200,name);
@@ -475,6 +475,103 @@ test('account protection, single-use recovery, session invalidation and push set
     await poll;
     await me.request('state',undefined,401);
     await second.request('login',login,401);
+  });
+});
+
+test('edits preserve send deduplication, merged forwards snapshot content, tasks are private and durable',async t=>{
+  const dir=directory(t),a=client(),b=client();
+  let chat,id,task,actor;
+  await serve(dir,async()=>{
+    await a.request('register',{handle:'editora',password:random()});
+    await b.request('register',{handle:'editorb',password:random()});
+    const state=await a.state();
+    actor=state.me;
+    await a.request('friend',{id:'editorb'});
+    ({id:chat}=await b.request('answerFriend',{id:actor,enabled:true}));
+    const original={actor,chat,id:randomUUID(),text:'old'};
+    ({id}=await a.request('send',original));
+    await b.request('editMessage',{chat,id,text:'forbidden'},403);
+    await a.request('editMessage',{chat,id,text:'new'});
+    await a.request('editMessage',{chat,id,text:'stale'},409);
+    assert.equal((await a.request('send',original)).id,id);
+    const forwarded=await a.request('forwardBatch',{chat,id:state.chats[0].id,ids:[id],merge:true});
+    assert.equal(forwarded.count,1);
+    const due=Date.now()+3600000;
+    ({id:task}=await a.request('remind',{chat,id,due}));
+    await b.request('cancelTask',{id:task},404);
+    await a.request('schedule',{chat,text:'past',due:1},400);
+    const cancelled=await a.request('schedule',{chat,text:'cancelled',due});
+    await a.request('cancelTask',cancelled);
+    await a.request('schedule',{chat,text:'later',due:Date.now()+1000});
+    assert.deepEqual((await b.state()).messageTasks,[]);
+  });
+  await serve(dir,async()=>{
+    let state;
+    for(let i=0;i<35;i++){
+      state=await a.state();
+      if(state.messageTasks.length===1)break;
+      await new Promise(r=>setTimeout(r,200));
+    }
+    assert.deepEqual(state.messageTasks.map(t=>t.id),[task]);
+    const sent=state.chats.find(c=>c.id===chat).messages;
+    assert.deepEqual(sent.map(m=>m.text),['new','later']);
+    assert.equal(sent[0].revisions[0].text,'old');
+    const bundle=state.chats.find(c=>c.id!==chat).messages[0].bundle;
+    assert.equal(bundle[0].text,'new');assert.equal(bundle[0].revisions,undefined);
+    await a.request('revoke',{chat,id});
+    assert.equal((await b.state()).chats.find(c=>c.id===chat).messages[0].revisions,undefined);
+  });
+});
+
+test('multiple quotes validate every reference, including on outbox retries',async t=>{
+  await serve(directory(t),async()=>{
+    const a=client(),b=client();
+    await a.request('register',{handle:'quotesa',password:random()});
+    await b.request('register',{handle:'quotesb',password:random()});
+    const {me:actor,chats}=await a.state();
+    await a.request('friend',{id:'quotesb'});
+    const {id:chat}=await b.request('answerFriend',{id:actor,enabled:true});
+    const {id:other}=await a.request('send',{chat:chats[0].id,text:'private'});
+    const {id:reply}=await a.request('send',{chat,text:'first'});
+    const {id:next}=await b.request('send',{chat,text:'second'});
+    const data={actor,id:randomUUID(),chat,reply,alsoReply:[next],text:'both'};
+    for(const alsoReply of [[other],[reply],[null],Array(30).fill(next)])
+      await a.request('send',{...data,alsoReply},400);
+    const sent=await a.request('send',data);
+    await a.request('send',{...data,alsoReply:[]},400);
+    await b.request('revoke',{chat,id:next});
+    assert.deepEqual(await a.request('send',data),sent);
+    await a.request('send',{...data,id:randomUUID()},400);
+    const messages=(await b.state()).chats.find(c=>c.id===chat).messages;
+    assert.equal(messages.length,3);
+    assert.deepEqual(messages.at(-1).alsoReply,[next]);
+  });
+});
+
+test('automatic expiry respects author, preserves sequence and sends a tombstone in deltas',async t=>{
+  await serve(directory(t),async()=>{
+    const a=client();
+    await a.request('register',{handle:'expireme',password:random()});
+    const chat=(await a.state()).chats[0].id;
+    await a.request('retention',{chat,seconds:-1},400);
+    await a.request('retention',{chat,seconds:10});
+    const {id}=await a.request('send',{chat,text:'temporary'});
+    await a.request('editMessage',{chat,id,text:'changed'});
+    await a.request('retention',{chat,seconds:0});
+    await a.request('send',{chat,text:'permanent'});
+    const {version,epoch,chats}=await a.state();
+    assert.equal(chats[0].messages[0].expiresAt-chats[0].messages[0].at,10000);
+    let delta;
+    for(let i=0;i<36;i++){
+      await new Promise(r=>setTimeout(r,500));
+      delta=await a.request(`state?since=${version-1}&epoch=${epoch}`);
+      if(delta.chats[0].messages.some(m=>m.expired))break;
+    }
+    assert.equal(delta.chats[0].deltaCount,2);
+    const removed=delta.chats[0].messages.find(m=>m.id===id);
+    assert.ok(removed?.revoked&&removed.expired);
+    assert.equal(removed.text,'');assert.equal(removed.revisions,undefined);
+    assert.equal((await a.state()).chats[0].messages[1].text,'permanent');
   });
 });
 

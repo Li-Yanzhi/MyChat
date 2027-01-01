@@ -1,6 +1,18 @@
 @baseUrl = http://127.0.0.1:8080
 @adminCookie = mychat-test=REPLACE_WITH_LOCAL_ADMIN_COOKIE
 @targetId = REPLACE_WITH_NON_ADMIN_TEST_USER_ID
+@invitationId = REPLACE_WITH_INVITATION_ID
+@inviteCode = REPLACE_WITH_ONE_TIME_DISPLAYED_CODE
+
+### 公开站点信息（注册开关、是否需要邀请码、维护模式和公告）
+GET {{baseUrl}}/api/site
+
+### 使用邀请码注册；关闭注册时邀请码也无效
+POST {{baseUrl}}/api/register
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"handle":"new_member","password":"REPLACE_WITH_NEW_PASSWORD","inviteCode":"{{inviteCode}}"}
 
 ### 后台页
 GET {{baseUrl}}/admin/
@@ -10,9 +22,69 @@ Cookie: {{adminCookie}}
 GET {{baseUrl}}/api/admin/status
 Cookie: {{adminCookie}}
 
+### 每分钟采样与当时告警，写入数据目录 resource-history.json，保留最近 24 小时（最多 1440 条）
+GET {{baseUrl}}/api/admin/history
+Cookie: {{adminCookie}}
+
+### 管理员策略：初始配额每人 50 MiB；0 为不限制个人字节数，仍受总容量和文件数限制
+GET {{baseUrl}}/api/admin/settings
+Cookie: {{adminCookie}}
+
+### 仅修改提供的字段。维护状态持久化，无白名单时需恢复 MYCHAT_ADMIN_USER_IDS 并重启后关闭维护
+POST {{baseUrl}}/api/admin/settings
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"registrationEnabled":true,"inviteRequired":true,"maintenance":false,"announcement":"欢迎使用 MyChat！","defaultQuotaBytes":52428800,"cpuAlertPercent":90,"diskFreeAlertPercent":10}
+
+### 生成邀请码（仅创建响应包含 code；1–500 次，1–720 小时）
+POST {{baseUrl}}/api/admin/invitations
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"uses":1,"hours":24}
+
+### 注册邀请码列表（不含明文和摘要）
+GET {{baseUrl}}/api/admin/invitations
+Cookie: {{adminCookie}}
+
+### 撤销邀请码
+POST {{baseUrl}}/api/admin/invitations/revoke
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"id":"{{invitationId}}"}
+
+### 最近 500 条管理审计，最新在前
+GET {{baseUrl}}/api/admin/audit
+Cookie: {{adminCookie}}
+
 ### 注册用户列表
 GET {{baseUrl}}/api/admin/users
 Cookie: {{adminCookie}}
+
+### 按用户 ID 查询角色、已用附件字节、有效配额与是否继承默认值
+GET {{baseUrl}}/api/admin/access
+Cookie: {{adminCookie}}
+
+### 分配权限和个人配额；user 普通、monitor 仅监控、moderator 管理普通用户；admin 仅环境变量指定
+POST {{baseUrl}}/api/admin/users/access
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"id":"{{targetId}}","role":"monitor","quotaBytes":104857600}
+
+### 恢复普通权限与默认配额
+POST {{baseUrl}}/api/admin/users/access
+Cookie: {{adminCookie}}
+X-MyChat-Client: 1
+Content-Type: application/json
+
+{"id":"{{targetId}}","role":"user","inheritQuota":true}
 
 ### 撤销测试账号的现有会话
 POST {{baseUrl}}/api/admin/users/action
