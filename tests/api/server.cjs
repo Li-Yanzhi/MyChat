@@ -7,6 +7,7 @@ const {createHmac,pbkdf2Sync,randomBytes,randomUUID}=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs');
 const http=require('node:http');
+const net=require('node:net');
 const path=require('node:path');
 const os=require('node:os');
 const vm=require('node:vm');
@@ -75,14 +76,29 @@ function client(){
 }
 
 test('container network access requires an explicit bind opt-in',async t=>{
-  const iface=Object.values(os.networkInterfaces()).flat().find(address=>address?.family==='IPv4'&&!address.internal);
+  const interfaces=Object.values(os.networkInterfaces()).flat().filter(a=>a?.family==='IPv4'&&!a.internal);
+  const iface=interfaces.find(a=>!a.address.startsWith('169.254.'))??interfaces[0];
   if(!iface)return t.skip('No non-loopback IPv4 interface');
+  const linkLocal=iface.address.startsWith('169.254.');
+  // Link-local traffic can be intercepted even for this machine's own IP.
+  // A wildcard listener must reserve that address; a loopback listener must not.
+  async function bindInterface(){
+    const probe=net.createServer(socket=>socket.destroy());
+    try{
+      probe.listen(port,iface.address);
+      await once(probe,'listening');
+    }finally{
+      if(probe.listening)await new Promise(resolve=>probe.close(resolve));
+    }
+  }
   const health=()=>fetch(`http://${iface.address}:${port}/healthz`,{signal:AbortSignal.timeout(3000)});
   const dir=directory(t),host='chat.example.test';
   await serve(dir,async()=>{
+    if(linkLocal)return bindInterface();
     await assert.rejects(health(),error=>error.cause?.code==='ECONNREFUSED');
   },{host});
   await serve(dir,async()=>{
+    if(linkLocal)return assert.rejects(bindInterface(),{code:'EADDRINUSE'});
     const response=await health();
     assert.equal(response.status,200);
     assert.equal((await response.json()).status,'ok');
@@ -310,6 +326,7 @@ test('legacy JSON, SQLite restart, delta sync, private attachments and verified 
     assert.equal(before.chats[0].messages[0].text,'旧消息');
     const partial=await me.send('file/'+file,undefined,{Range:'bytes=1-3'});
     assert.equal(partial.status,206);
+    assert.equal(partial.headers.get('content-security-policy'),"default-src 'none'; sandbox");
     assert.equal(await partial.text(),'ell');
     await other.request('register',{handle:'other',password:random()});
     await other.request('file/'+file,undefined,404);
@@ -352,6 +369,27 @@ test('legacy JSON, SQLite restart, delta sync, private attachments and verified 
   maintain(dest,['-migrate-check'],false);
   fs.renameSync(path.join(dir,'mychat.sqlite'),path.join(dir,'moved.sqlite'));
   maintain(dir,['-migrate-check'],false);
+});
+
+test('existing SQLite sessions and messages survive a server upgrade and rollback',{skip:!legacyBinary},async t=>{
+  const dir=directory(t),me=client(),login={handle:'roundtrip',password:random()};
+  let chat;
+  await serve(dir,async()=>{
+    await me.request('register',login);
+    chat=(await me.state()).chats.find(c=>c.members.length===1).id;
+    await me.request('send',{chat,text:'before'});
+  },{executable:legacyBinary});
+  await serve(dir,async()=>{
+    assert.equal((await me.state()).chats.find(c=>c.id===chat).messages.at(-1).text,'before');
+    await me.request('send',{chat,text:'after'});
+  });
+  await serve(dir,async()=>{
+    assert.deepEqual((await me.state()).chats.find(c=>c.id===chat).messages.slice(-2).map(m=>m.text),['before','after']);
+    await me.request('send',{chat,text:'rollback'});
+  },{executable:legacyBinary});
+  await serve(dir,async()=>{
+    assert.equal((await me.state()).chats.find(c=>c.id===chat).messages.at(-1).text,'rollback');
+  });
 });
 
 test('Go-sized emoji history imports, remains writable and exports in the legacy format',async t=>{

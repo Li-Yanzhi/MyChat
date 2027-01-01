@@ -1,6 +1,6 @@
 # MyChat
 
-可自行部署的聊天应用，包含 ASP.NET Core 10 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
+可自行部署的聊天应用，包含 Rust 服务端、网页版、macOS 和 Windows 客户端。支持好友与群聊、二维码、文件、音视频通话、群投票和虚拟积分红包。积分不涉及真实支付。
 
 1.6.0 桌面客户端会在后台下载并验证新版，完成后提示「重启并更新」。也可稍后提醒或从设置中检查更新。旧版需先手动升级一次。
 
@@ -32,11 +32,11 @@
 
 ## 本机试用
 
-安装 .NET 10 SDK 和 Node.js 22.13+（含 npm）。在 Windows PowerShell、Linux 或 macOS 的项目根目录运行：
+安装稳定版 Rust（含 Cargo）、C 编译工具链（用于编译内嵌 SQLite）和 Node.js 22.13+（含 npm）。在 Windows PowerShell、Linux 或 macOS 的项目根目录运行：
 
 ```sh
 npm ci
-dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
+cargo run --release --locked --manifest-path server/Cargo.toml -- -data "$PWD/data"
 ```
 
 打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。网页和二维码组件在编译时嵌入服务端，扫码仍在浏览器本地进行。修改网页后需重新构建。已有实例请先停服备份，用 [迁移检查](STORAGE.md) 验证原数据目录的副本，不需要转换已有 SQLite 表。
@@ -50,7 +50,7 @@ dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
 | [clients/web](clients/web) | 网页。`src/shell` 是公共界面和启动逻辑，`src/features` 按功能归类，`src/platform` 是桌面桥接；`public` 存放 HTML、静态素材、Service Worker 和第三方发行文件。构建时保留 `/app.js`、`/style.css` 等既有 URL，`src` 下的脚本和样式应使用唯一文件名。 |
 | [clients/admin](clients/admin) | 独立的后台界面，与聊天客户端一起嵌入服务端。 |
 | [clients/desktop](clients/desktop) | macOS 和 Windows 原生壳、系统集成与更新，连接同一个站点，不各自维护一套网页。 |
-| [server](server) | 单个 ASP.NET Core 工程。`Host` 负责启动与 HTTP 入口，`Runtime` 保存共享状态和同步逻辑，`Features` 按产品功能组织，`Operations` 负责后台授权、用户管理与监控，`Persistence/Sqlite` 负责数据库、迁移和导出。 |
+| [server](server) | Rust 工程，使用 Tokio 和 Axum。`src/main.rs`、`http.rs` 和 `sync.rs` 负责启动、HTTP 与同步，`admin.rs` 负责后台和监控，`storage.rs` 负责 SQLite、迁移和导出，其余模块按功能组织。 |
 | [tests](tests) | `api` 为服务端回归，`e2e` 为浏览器端到端测试，`desktop/macos` 为原生测试和夹具。 |
 | [deploy](deploy) / [scripts](scripts) | 部署配置与构建、验证、发布入口。 |
 
@@ -61,7 +61,7 @@ dotnet run --project server/MyChat.csproj -- -data "$PWD/data"
 ## 部署到自己的 Linux 服务器
 
 1. 将自己的域名解析到服务器，开放 TCP 80 和 443，安装 [Caddy](https://caddyserver.com/docs/install)。将下面两处 `chat.example.com` 换成你的域名。
-2. 在 Linux 上运行 `scripts/build-server.sh` 生成自包含的单文件服务端 `build/publish/mychat`。也可以在 Mac 上运行 `RID=linux-x64 scripts/build-server.sh` 交叉编译后上传二进制。ARM64 服务器请改用 `linux-arm64`。部署端不需要安装 .NET 或 Node.js。
+2. 在与服务器架构和 glibc 兼容的 Linux 上运行 `scripts/build-server.sh` 生成单文件服务端 `build/publish/mychat`。交叉编译需先安装目标 Rust 标准库、C 交叉编译器并配置 Cargo 链接器，再指定 `RID=linux-x64` 或 `RID=linux-arm64`。部署端不需要安装 Rust、.NET 或 Node.js。
 3. 以普通用户运行以下命令，保持服务运行。长期使用可参考 [systemd 示例](deploy/systemd/mychat.service)，将二进制安装到 `/usr/local/bin/mychat` 并修改示例中的域名。
 
 ```sh
@@ -116,7 +116,7 @@ scripts/build-mac.sh
 (cd dist && shasum -a 256 *.exe *.zip *.dmg > SHA256SUMS)
 ```
 
-请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DesktopVersion`](server/Host/Http.cs)、[macOS 版本](clients/desktop/macos/Info.plist)和 [Windows 客户端](clients/desktop/windows/MyChat.csproj)及[安装器](clients/desktop/windows/setup/Setup.csproj)的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
+请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DESKTOP_VERSION`](server/src/main.rs)、[macOS 版本](clients/desktop/macos/Info.plist)和 [Windows 客户端](clients/desktop/windows/MyChat.csproj)及[安装器](clients/desktop/windows/setup/Setup.csproj)的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
 
 将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
 

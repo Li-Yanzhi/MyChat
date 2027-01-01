@@ -2,8 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm ci --omit=dev --ignore-scripts --no-audit
-target=()
-if [[ -n "${RID:-}" ]]; then target=(-r "$RID"); fi
-dotnet publish server/MyChat.csproj -c Release "${target[@]}" --self-contained true \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-  -p:DebugType=None -o build/publish
+case "${RID:-}" in
+  "") target=() ;;
+  linux-x64) target=(--target x86_64-unknown-linux-gnu) ;;
+  linux-arm64) target=(--target aarch64-unknown-linux-gnu) ;;
+  *) echo "Unsupported RID: $RID" >&2; exit 2 ;;
+esac
+cargo build --release --locked --manifest-path server/Cargo.toml --target-dir server/target "${target[@]}"
+mkdir -p build/publish
+cp "server/target/${target[1]:-}/release/mychat" build/publish/mychat

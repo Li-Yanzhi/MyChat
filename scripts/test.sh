@@ -3,7 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm ci --ignore-scripts --no-audit
-dotnet build server/MyChat.csproj -c Release -o build -p:AssemblyName=cloud-local
+cargo test --release --locked --manifest-path server/Cargo.toml --target-dir server/target
+cargo build --release --locked --manifest-path server/Cargo.toml --target-dir server/target
+mkdir -p build
+cp server/target/release/mychat build/cloud-local
 node --test tests/api/server.cjs
 if [[ "${1:-}" == "--ui" ]]; then
   find clients/web/src clients/web/public clients/admin/public tests/api tests/e2e -type f \( -name '*.js' -o -name '*.cjs' \) \

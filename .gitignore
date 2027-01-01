@@ -2,8 +2,7 @@
 /dist/
 .DS_Store
 /node_modules/
-/server/bin/
-/server/obj/
+/server/target/
 
 /clients/desktop/windows/**/bin/
 /clients/desktop/windows/**/obj/

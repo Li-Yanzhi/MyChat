@@ -1,0 +1,36 @@
+[package]
+name = "mychat"
+version = "1.6.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+base64 = "0.22"
+data-encoding = "2"
+fs2 = "0.4"
+httpdate = "1"
+mime = "0.3"
+p256 = "0.13"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+time = { version = "0.3", features = ["formatting"] }
+web-push-native = { version = "0.4", default-features = false }
+pbkdf2 = "0.12"
+subtle = "2"
+totp-rs = "5"
+futures-util = "0.3"
+mime_guess = "2"
+rand = "0.9"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+[profile.release]
+strip = true
