@@ -23,9 +23,8 @@ jobs:
         with:
           go-version: '1.25.x'
           cache-dependency-path: legacy/go.sum
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - name: Select stable Rust
+        run: rustup update stable --no-self-update && rustup default stable
       - uses: actions/setup-node@v6
         with:
           node-version: '22'

@@ -5,10 +5,34 @@ const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const fs=require('node:fs');
 const crypto=require('node:crypto');
+const dgram=require('node:dgram');
+const os=require('node:os');
 const live=process.env.TEST_URL, port=process.env.TEST_PORT||'18764', url=live||'http://127.0.0.1:'+port+'/';
 const handle='rtc'+crypto.randomBytes(6).toString('hex');
 const pages=[],errors=[];
-let browser,server,tmp;
+let browser,server,tmp,stun;
+
+// Chromium may discard every host candidate on link-local-only machines.
+// Answer STUN Binding requests on loopback; RTP still travels directly between peers.
+async function localStun(){
+  const socket=dgram.createSocket('udp4');
+  socket.on('message',(request,peer)=>{
+    if(request.length<20||request.readUInt16BE(0)!==1||request.readUInt32BE(4)!==0x2112a442)return;
+    const reply=Buffer.alloc(32);
+    reply.writeUInt16BE(0x0101,0);
+    reply.writeUInt16BE(12,2);
+    request.copy(reply,4,4,20);
+    reply.writeUInt16BE(0x0020,20); // XOR-MAPPED-ADDRESS
+    reply.writeUInt16BE(8,22);
+    reply[25]=1;
+    reply.writeUInt16BE(peer.port^0x2112,26);
+    reply.writeUInt32BE(0x7f000001^0x2112a442,28);
+    socket.send(reply,peer.port,peer.address);
+  });
+  socket.bind(0,'127.0.0.1');
+  await once(socket,'listening');
+  return socket;
+}
 async function post(p,action,data){
   const res=await p.request.post(url+'api/'+action,{headers:{'X-MyChat-Client':'1'},data,timeout:60000});
   assert.equal(res.status(),200,action+' '+res.status());
@@ -34,10 +58,14 @@ async function page(suffix){
     if(state.signals?.at(-1)?.data?.reason==='hangup')await new Promise(r=>setTimeout(r,400));
     await route.fulfill({response});
   });
-  await p.addInitScript(()=>{
+  await p.addInitScript(stunPort=>{
     const PC=window.RTCPeerConnection;
     window.RTCPeerConnection=class extends PC{
-      constructor(options){super(window.noDirect?{iceServers:[],iceTransportPolicy:'relay'}:options)}
+      constructor(options){
+        if(window.noDirect)super({iceServers:[],iceTransportPolicy:'relay'});
+        else if(stunPort)super({...options,iceServers:[{urls:`stun:127.0.0.1:${stunPort}`}]});
+        else super(options);
+      }
     };
     const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     window.tracks=[];
@@ -53,7 +81,7 @@ async function page(suffix){
       if(this.context.state==='running' && this.buffer?.getChannelData(0).some(x=>Math.abs(x)>.001))window.heard++;
       return start.apply(this,args);
     };
-  });
+  },stun?.address().port);
   await post(p,'register',{handle:handle+suffix,password:crypto.randomBytes(24).toString('hex')});
   return p;
 }
@@ -108,6 +136,9 @@ async function main(){
     tmp=fs.mkdtempSync('build/call-test-');
     server=spawn('./build/cloud-local',['-cloud','-data',tmp],{env:{...process.env,PORT:port,MYCHAT_DOWNLOADS:'dist'},stdio:['ignore','pipe','inherit']});
     await once(server.stdout,'data');
+    if(!Object.values(os.networkInterfaces()).flat().some(a=>a?.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.'))){
+      stun=await localStun();
+    }
   }
   browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection','--mute-audio']});
   const a=await page('a'),b=await page('b');
@@ -135,5 +166,6 @@ main().catch(async e=>{
 }).finally(async()=>{
   if(!live)await Promise.all(pages.map(p=>p.unrouteAll({behavior:'ignoreErrors'})));
   await browser?.close();
+  stun?.close();
   if(server){server.kill();await once(server,'close');fs.rmSync(tmp,{recursive:true,force:true})}
 });

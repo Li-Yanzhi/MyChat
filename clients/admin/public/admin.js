@@ -68,7 +68,7 @@ function showStatus({status,version,runtime,traffic,application}){
     ['服务状态',`${serviceState} · v${version}`],['已运行',uptime(uptimeSeconds)],
     ['系统与运行时',`${operatingSystem} · ${framework}`],['可用逻辑处理器',number.format(logicalProcessors)],
     ['进程 CPU',`${decimal.format(cpuPercent)}%`],['进程内存',bytes(workingSetBytes)],
-    ['托管内存',bytes(managedMemoryBytes)],['数据卷可用 / 总量',disk],
+    ['托管内存',framework==='Rust'?'不适用':bytes(managedMemoryBytes)],['数据卷可用 / 总量',disk],
     ['已完成请求',number.format(traffic.completedRequests)],['进行中请求',number.format(traffic.inFlightRequests)],
     ['HTTP 5xx',number.format(traffic.serverErrors)],
     ['平均请求耗时',traffic.timedRequests?`${decimal.format(traffic.averageRequestMs)} ms`:'暂无样本']
