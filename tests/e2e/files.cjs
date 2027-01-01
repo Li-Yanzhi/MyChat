@@ -118,7 +118,11 @@ async function main(){
   await api(a,'profile',{name:'alice',avatar:'a1'});
   await api(a,'post',{files:[image.id]});await cleanup([image.id],409);
   const video=await upload(a,'clip.mp4',Buffer.from('0000ftypisom'));
-  const audio=await upload(a,'voice.mp3','ID3 sample track');
+  // 100 ms of mono, 8-bit PCM silence at 8 kHz.
+  const audio=await upload(a,'voice.wav',Buffer.concat([
+    Buffer.from('524946464403000057415645666d74201000000001000100401f0000401f0000010008006461746120030000','hex'),
+    Buffer.alloc(800,128)
+  ]));
   console.log('PASS local previews, bundled access, mixed batches and reference protection');
 
   a.on('request',request=>{if(/^https?:/.test(request.url())&&!request.url().startsWith(url))errors.push(request.url())});
@@ -126,11 +130,24 @@ async function main(){
   await a.goto(url);
   const click=action=>a.click(`#modal [data-do="${action}"]`);
   const row=file=>a.locator('#fileRows .fileRow').filter({hasText:file.name});
-  await api(a,'send',{chat,file:audio.id});
-  await a.click('#body [data-do=voiceSpeed]');
-  assert.equal(await a.locator('#body audio').evaluate(el=>el.playbackRate),1.25);
+  const downloadGate=Promise.withResolvers();
+  await a.route(url+'api/file/'+audio.id,async route=>{
+    await downloadGate.promise;
+    await route.continue();
+  },{times:1});
+  const player=a.locator('#body audio'),speed=a.locator('#body [data-do=voiceSpeed]');
+  try{
+    await api(a,'send',{chat,file:audio.id});
+    await speed.click();
+    assert.equal(await player.evaluate(el=>el.playbackRate),1.25);
+  }finally{downloadGate.resolve()}
+  await a.waitForFunction(()=>document.querySelector('#body audio')?.readyState>=HTMLMediaElement.HAVE_METADATA);
+  assert.equal(await player.evaluate(el=>el.playbackRate),1.25);
+  assert.equal(await speed.textContent(),'1.25×');
+  await speed.click();
+  assert.equal(await player.evaluate(el=>el.playbackRate),1.5);
   await a.click('#toolbar [data-do=history]');
-  await a.selectOption('#historyExtension','.mp3');
+  await a.selectOption('#historyExtension','.wav');
   assert.equal(await a.locator('#historyList [data-do=jump]').count(),1);
   await a.click('#drawer [data-do=closeDrawer]');
   await a.click('#rail [data-do=fileCenter]');

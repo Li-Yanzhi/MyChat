@@ -53,8 +53,11 @@ function messageMeta(m,count){
 actionMap.voiceSpeed=(_,button)=>{
   const audio=button.previousElementSibling;
   const speeds=[1,1.25,1.5,2,.75];
-  audio.playbackRate=speeds[(speeds.indexOf(audio.playbackRate)+1)%speeds.length];
-  button.textContent=audio.playbackRate+'×';
+  const rate=speeds[(speeds.indexOf(audio.playbackRate)+1)%speeds.length];
+  // Assigning the downloaded voice URL resets playbackRate to defaultPlaybackRate.
+  audio.defaultPlaybackRate=rate;
+  audio.playbackRate=rate;
+  button.textContent=rate+'×';
 };
 actionMap.editMessage=id=>{
   const m=findMessage(id),chat=selected;
