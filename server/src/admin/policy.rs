@@ -60,6 +60,25 @@ impl App {
         policy
     }
 
+    pub(super) fn update_ai(&mut self, actor: &str, input: &Value) -> ApiResult<Value> {
+        let service = s(input, "service");
+        let config = ai::configure(self, input)?;
+        let previous = self.policy_mut()["ai"][service].take();
+        self.policy_mut()["ai"][service] = config.clone();
+        let detail = if config["enabled"] == true {
+            "已启用"
+        } else {
+            "已关闭"
+        };
+        self.record_audit(actor, "ai", service, detail);
+        if let Err(error) = self.save() {
+            ai::discard_key(self, &config, &previous);
+            return Err(error);
+        }
+        ai::discard_key(self, &previous, &config);
+        Ok(ai::settings(self))
+    }
+
     pub(super) fn settings(&self) -> Value {
         self.db["administration"]
             .get("settings")
@@ -92,7 +111,7 @@ impl App {
             .unwrap_or(DEFAULT_QUOTA)
     }
 
-    pub(super) fn role(&self, uid: &str) -> &'static str {
+    pub(crate) fn role(&self, uid: &str) -> &'static str {
         if self.ops.admins.contains(uid) {
             return "admin";
         }

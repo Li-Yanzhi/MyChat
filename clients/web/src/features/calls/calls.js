@@ -292,7 +292,7 @@ class PeerCall {
 }
 
 function dial(video){
-  if(activeCall)return toast(tr('正在通话中'));
+  if(activeCall||conference)return toast(tr('正在通话中'));
   const chat=current();
   if(!supportsCalls()||!chat||chat.members.length!==2)return toast(tr('此会话暂不支持通话'));
   const peer=others(chat)[0];
@@ -311,7 +311,7 @@ function handleSignals(signals,initial=false){
     if(initial)continue;
     const call=activeCall;
     if(s.type==='invite'){
-      if(call||!supportsCalls()||recorder?.state==='recording'){
+      if(call||conference||!supportsCalls()||recorder?.state==='recording'){
         api('signal',{type:'busy',call:s.call,to:s.from,data:{}}).catch(()=>{});
       }else{
         const incoming=new PeerCall(s.from,s.call,s.data?.video===true,false);

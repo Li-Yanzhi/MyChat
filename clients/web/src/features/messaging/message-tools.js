@@ -9,7 +9,7 @@ function messageSearch(query){
   return m=>{
     if(m.revoked)return false;
     if(!q)return true;
-    if(m.kind==='sealed')return false;
+    if(m.kind==='sealed'||disappearing(m))return false;
     const text=[preview(m),m.name,m.text,...(m.bundle||[]).flatMap(x=>[x.from,x.name,x.text])].join(' ').normalize('NFKC').toLocaleLowerCase();
     return text.includes(q)||(terms.length>1&&terms.every(word=>text.includes(word)));
   };
@@ -46,7 +46,8 @@ actionMap.jumpUnread=id=>{
 
 const fullTime=at=>new Date(at).toLocaleString(MyChatI18n.locale,{hour12:false});
 function messageMeta(m,count){
-  return (m.revisions?`<button class="link" data-do="revisions" data-id="${e(m.id)}">${tr('已编辑 · {0} 次',m.revisions.length)}</button>`:'')+
+  return (m.burnAfterRead?`<small>${tr('全员已读后 {0} 秒销毁',m.burnAfterRead)}</small>`:'')+
+    (m.revisions?`<button class="link" data-do="revisions" data-id="${e(m.id)}">${tr('已编辑 · {0} 次',m.revisions.length)}</button>`:'')+
     (count?`<button class="link" data-do="thread" data-id="${e(m.id)}">${count===1?tr('1 条回复'):tr('{0} 条回复',count)}</button>`:'')+
     (m.expiresAt?`<small>${tr('{0} 过期',fullTime(m.expiresAt))}</small>`:'');
 }

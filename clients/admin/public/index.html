@@ -27,6 +27,7 @@
       <a href="#service-heading">概览</a><a href="#history-heading">资源历史</a>
       <a href="#users-heading" data-accounts hidden>用户与配额</a>
       <a href="#settings-heading" data-admin hidden>站点设置</a>
+      <a href="#ai-heading" data-admin hidden>AI 服务</a>
       <a href="#invite-heading" data-admin hidden>邀请码</a>
       <a href="#audit-heading" data-admin hidden>审计日志</a>
     </nav>
@@ -115,6 +116,12 @@
         <p class="note">初始个人配额 50 MiB，降低配额不删除已有附件。内存达到可用容量 90%、周期内 5xx 达 5 次、写入停止或容量读取失败时也会告警。</p>
         <button type="submit">保存站点设置</button> <span id="settings-status" role="status"></span>
       </form>
+    </section>
+    <section aria-labelledby="ai-heading" data-admin hidden>
+      <h2 id="ai-heading">AI 服务</h2>
+      <p class="note">两项服务默认关闭。请填写可信的 OpenAI 兼容 HTTPS 完整接口地址，不要在地址内填写密钥。用户确认后，所选内容将发送至该服务。</p>
+      <p class="note">密钥不会回显。留空保留现有密钥，更改地址时必须重新填写，否则旧密钥将清除。</p>
+      <div class="breakdowns" id="ai-services"></div>
     </section>
     <section aria-labelledby="invite-heading" data-admin hidden>
       <h2 id="invite-heading">注册邀请码</h2>

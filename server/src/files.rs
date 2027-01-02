@@ -35,6 +35,15 @@ fn message_files(message: &Value) -> impl Iterator<Item = &str> {
 }
 
 pub(crate) fn readable<'a>(db: &'a Value, uid: &str, id: &str) -> Option<&'a Value> {
+    authorized(db, uid, id, false)
+}
+
+// A restricted Moments grant must not turn into a public avatar, message or repost.
+pub(crate) fn shareable<'a>(db: &'a Value, uid: &str, id: &str) -> Option<&'a Value> {
+    authorized(db, uid, id, true)
+}
+
+fn authorized<'a>(db: &'a Value, uid: &str, id: &str, sharing: bool) -> Option<&'a Value> {
     let file = db["files"].get(id)?;
     if uid.is_empty() {
         return None;
@@ -49,9 +58,11 @@ pub(crate) fn readable<'a>(db: &'a Value, uid: &str, id: &str) -> Option<&'a Val
                         .iter()
                         .any(|c| member(c) && arr(&c["members"]).iter().any(|m| m == peer)))
         })
-        || arr(&db["posts"])
-            .iter()
-            .any(|p| arr(&p["files"]).iter().any(|f| f == id) && friends(db, uid, s(p, "from")))
+        || arr(&db["posts"]).iter().any(|p| {
+            (!sharing || p.get("audience").is_none())
+                && arr(&p["files"]).iter().any(|f| f == id)
+                && social::published_to(db, uid, p)
+        })
         || arr(&db["chats"]).iter().any(|c| {
             member(c)
                 && arr(&c["messages"])
@@ -467,7 +478,7 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-fn attachment<'a>(
+pub(crate) fn attachment<'a>(
     app: &'a App,
     uid: &str,
     id: &str,

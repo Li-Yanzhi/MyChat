@@ -34,6 +34,37 @@ fn main() {
         false,
     );
     assets(&mut code, Path::new("../clients/web/src"), "", true);
+    let modules = Path::new("../node_modules");
+    for (file, name) in [
+        ("livekit-client/dist/livekit-client.esm.mjs", "client.js"),
+        ("@mediapipe/tasks-vision/vision_bundle.mjs", "vision.js"),
+        ("livekit-client/LICENSE", "Apache-2.0.txt"),
+    ] {
+        embed(&mut code, &modules.join(file), &format!("/sfu/{name}"));
+    }
+    assets(
+        &mut code,
+        &modules.join("@mediapipe/tasks-vision/wasm"),
+        "/sfu/wasm",
+        false,
+    );
+    // Resolve the processor's two bare ESM imports without a runtime CDN or inline import map.
+    let processors = modules.join("@livekit/track-processors/dist/index.mjs");
+    println!("cargo:rerun-if-changed={}", processors.display());
+    let source = fs::read_to_string(processors)
+        .unwrap()
+        .replacen(
+            "// src/logger.ts",
+            "// MyChat: changed imports to local ESM paths.",
+            1,
+        )
+        .replace("from \"livekit-client\"", "from \"./client.js\"")
+        .replace("from \"@mediapipe/tasks-vision\"", "from \"./vision.js\"");
+    let generated = Path::new(&env::var_os("OUT_DIR").unwrap()).join("processors.js");
+    fs::write(&generated, source).unwrap();
+    code.push_str(&format!(
+        "\"/sfu/processors.js\" => Some(include_bytes!({generated:?})),\n"
+    ));
     for (file, name) in [
         ("qrcode-generator/dist/qrcode.js", "qrcode.js"),
         ("jsqr/dist/jsQR.js", "jsQR.js"),

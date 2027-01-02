@@ -59,15 +59,58 @@ impl App {
     }
 
     pub(super) fn set_expiry(&mut self, uid: &str, cid: &str, message: &mut Value) {
-        let Some(seconds) = self.db["retention"][uid][cid]
-            .as_i64()
-            .filter(|s| (10..=31_536_000).contains(s))
-        else {
+        let Some(seconds) = [
+            self.db["retention"][uid][cid].as_i64(),
+            message["destroyAfter"].as_i64(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| (10..=31_536_000).contains(s))
+        .min() else {
             return;
         };
         let due = message["at"].as_i64().unwrap() + seconds * 1000;
         message["expiresAt"] = json!(due);
         self.next_message_expiry = self.next_message_expiry.min(due);
+    }
+
+    pub(crate) fn start_burns(&mut self, index: usize, start: usize, end: usize, time: i64) {
+        let mut next = self.next_message_expiry;
+        let c = self.db["chats"][index].as_object_mut().unwrap();
+        let receipts = c["receipts"].clone();
+        for (position, m) in c
+            .get_mut("messages")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+            .take(end)
+            .skip(start)
+        {
+            let Some(seconds) = m["burnAfterRead"].as_i64() else {
+                continue;
+            };
+            if arr(&m["recipients"]).iter().all(|id| {
+                receipts[id.as_str().unwrap()]["read"].as_u64().unwrap_or(0) > position as u64
+            }) {
+                let due = (time + seconds * 1000).min(m["expiresAt"].as_i64().unwrap_or(i64::MAX));
+                m["expiresAt"] = json!(due);
+                next = next.min(due);
+            }
+        }
+        self.next_message_expiry = next;
+    }
+
+    pub(crate) fn update_recipients(&mut self, index: usize, time: i64) {
+        let c = &mut self.db["chats"][index];
+        let members = c["members"].clone();
+        for m in c["messages"].as_array_mut().unwrap() {
+            if let Some(ids) = m["recipients"].as_array_mut() {
+                ids.retain(|id| arr(&members).contains(id));
+            }
+        }
+        self.start_burns(index, 0, usize::MAX, time);
     }
 
     fn expire_messages(&mut self, time: i64) -> bool {
@@ -86,8 +129,7 @@ impl App {
                     continue;
                 }
                 // Keep receipt positions and delta IDs without retaining text, files or edits.
-                *message = json!({"id":message["id"],"from":message["from"],"at":message["at"],
-                    "kind":"text","text":"","revoked":true,"expired":true});
+                *message = tombstone(message);
                 changed = true;
             }
         }
@@ -105,6 +147,7 @@ impl App {
                     && t["error"].is_null()
                     && t["due"].as_i64().is_some_and(|d| d <= time)
                     && !self.in_maintenance(s(t, "owner"))
+                    && self.db["deleteAfter"][s(t, "owner")].is_null()
             })
             .map(|(i, t)| (i, t.clone()))
             .collect();

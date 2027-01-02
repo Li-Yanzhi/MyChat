@@ -64,7 +64,8 @@ impl Operations {
         for uid in &self.admins {
             anyhow::ensure!(
                 logins.is_some_and(|l| l.values().any(|v| s(v, "UID") == uid))
-                    && user(db, uid).is_some_and(|i| db["users"][i]["blocked"] != true),
+                    && user(db, uid).is_some_and(|i| db["users"][i]["blocked"] != true)
+                    && db["deleteAfter"][uid].is_null(),
                 INVALID_ADMINS
             );
         }
@@ -389,6 +390,7 @@ pub(crate) async fn api(
                 "history" => app.ops.history.list(),
                 "access" => app.all_access(),
                 "settings" => app.settings(),
+                "ai" => ai::settings(&app),
                 "audit" => Value::Array(
                     arr(&app.db["administration"]["audit"])
                         .iter()
@@ -409,7 +411,8 @@ pub(crate) async fn api(
             "status" | "users" | "history" | "access" | "audit" => {
                 return Err(err(405, "仅支持 GET"));
             }
-            "users/action" | "users/access" | "settings" | "invitations" | "invitations/revoke" => {
+            "users/action" | "users/access" | "settings" | "ai" | "invitations"
+            | "invitations/revoke" => {
                 if req.method() != Method::POST {
                     return Err(err(405, "仅支持 POST"));
                 }
@@ -431,7 +434,11 @@ pub(crate) async fn api(
     if !is_json {
         return Err(err(415, "请使用 JSON 请求"));
     }
-    let limit = if action == "settings" { 16 << 10 } else { 2048 };
+    let limit = if matches!(action, "settings" | "ai") {
+        16 << 10
+    } else {
+        2048
+    };
     let bytes = to_bytes(req.into_body(), limit)
         .await
         .map_err(|_| err(413, "请求内容过大"))?;
@@ -447,6 +454,7 @@ pub(crate) async fn api(
         "users/action" => app.manage(&actor, s(&p, "id"), s(&p, "action"))?,
         "users/access" => app.update_access(&actor, &p)?,
         "settings" => app.update_settings(&actor, &p)?,
+        "ai" => app.update_ai(&actor, &p)?,
         "invitations" => app.issue_invitation(&actor, &p)?,
         "invitations/revoke" => app.revoke_invitation(&actor, s(&p, "id"))?,
         _ => return Err(err(404, "未找到管理接口")),

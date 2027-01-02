@@ -17,7 +17,8 @@ const pushSupported=()=>!platform&&'serviceWorker' in navigator&&'PushManager' i
 actionMap.securityCenter=async()=>{
   const s=await security();
   const push=pushSupported()?await api('pushConfig',{}):null;
-  modal(tr('安全、加密与备份'),line('otpChange',s.otp?tr('停用两步验证'):tr('开启两步验证'))+
+  modal(tr('安全、加密与备份'),line('accountSecurity',tr('账号安全'))+
+    line('otpChange',s.otp?tr('停用两步验证'):tr('开启两步验证'))+
     line('codes',tr('生成新恢复码'),e(tr('剩余 {0} 个',s.codes)))+
     (push?line('webNotify',push.enabled?tr('关闭浏览器推送'):tr('开启浏览器推送')):'')+
     line('identity',tr('加密身份'),unlocked?tr('已解锁'):s.keys[db.me]?tr('已创建'):tr('未创建'))+
@@ -164,13 +165,15 @@ actionMap.openSealed=id=>identity(async()=>{
 
 
 const backupField=()=>field('backupPass',tr('独立备份口令（至少 16 个字符）'));
-actionMap.backup=()=>{
+actionMap.backup=async()=>{
+  const {otp}=await security();
   modal(tr('导出加密备份'),`<p class="description">${tr('包含可见的聊天记录和本机加密私钥。私钥仍需原密钥口令。请将备份和口令分开保存。')}</p>
-  <label class="checkRow"><input type="checkbox" id="backupFiles">${tr('包括附件（最多 100 MB）')}</label>${backupField()}`,tr('导出'),async()=>{
+  <label class="checkRow"><input type="checkbox" id="backupFiles">${tr('包括附件（最多 100 MB）')}</label>${authFields(otp)}${backupField()}`,tr('导出'),async()=>{
     const pass=$('#backupPass').value;
     if(pass.length<16)throw new Error(tr('请使用至少 16 个字符的备份口令'));
+    await api('reauthenticate',credentials());
     const pgp=await library();
-    const bundle={v:1,owner:db.me,origin:location.origin,identity:localStorage.getItem(vaultKey()),chats:db.chats.map(c=>({id:c.id,name:chatName(c),messages:c.messages})),files:[]};
+    const bundle={v:1,owner:db.me,origin:location.origin,identity:localStorage.getItem(vaultKey()),chats:db.chats.map(c=>({id:c.id,name:chatName(c),messages:c.messages.filter(m=>!disappearing(m))})),files:[]};
     const chunks=[];let size=0;
     if($('#backupFiles').checked){
       const ids=new Set(bundle.chats.flatMap(c=>c.messages.flatMap(m=>(m.bundle||[m]).map(item=>item.file)).filter(Boolean)));
@@ -187,9 +190,11 @@ actionMap.backup=()=>{
     downloadURL(URL.createObjectURL(new Blob([cipher],{type:'application/octet-stream'})),'MyChat-'+Date.now()+'.pgp',true);
   });
 };
-actionMap.restore=()=>{
-  modal(tr('恢复备份与授权本机'),`<input type="file" id="backupInput" accept=".pgp" aria-label="${e(tr('选择加密备份'))}">${backupField()}<p class="description">${tr('核对账号后在本机打开历史记录，保留当前云端消息。若包含私钥，会恢复到此设备，解锁仍需原密钥口令。')}</p>`,tr('打开备份'),async()=>{
+actionMap.restore=async()=>{
+  const {otp}=await security();
+  modal(tr('恢复备份与授权本机'),`<input type="file" id="backupInput" accept=".pgp" aria-label="${e(tr('选择加密备份'))}">${authFields(otp)}${backupField()}<p class="description">${tr('核对账号后在本机打开历史记录，保留当前云端消息。若包含私钥，会恢复到此设备，解锁仍需原密钥口令。')}</p>`,tr('打开备份'),async()=>{
     const file=$('#backupInput').files[0];if(!file||file.size>160*1024*1024)throw new Error(tr('请选择有效备份'));
+    await api('reauthenticate',credentials());
     const pgp=await library();
     const {data}=await pgp.decrypt({message:await pgp.readMessage({binaryMessage:new Uint8Array(await file.arrayBuffer())}),passwords:[$('#backupPass').value],format:'binary'});
     const n=data.indexOf(10),b=JSON.parse(new TextDecoder().decode(data.slice(0,n)));

@@ -33,6 +33,7 @@ if(chatWindowId){
   // window's saved last conversation or marking a different chat read.
   const setupWindow=window.setup;
   window.setup=state=>{
+    if(state.deleteAfter)return setupWindow(state);
     if(!state.chats.some(c=>c.id===chatWindowId)){
       setupWindow(state);
       return toast(tr('会话已不可用'));

@@ -72,6 +72,7 @@ function settings(){
     ${!small()?`<div class="line"><span>${tr('发送快捷键')}</span>${choices('sendKey',[['enter','Enter'],['cmd','⌘ Enter']])}</div>`:''}
     ${native?toggle('set',tr('新消息通知'),p.notify,'notify')+(p.notify?toggle('set',tr('通知显示消息内容'),p.showPreview,'showPreview'):''):''}
     ${toggle('hideRead',tr('隐藏我的已读回执'),db.readPrivate,'private')}
+    ${line('privacyCenter',tr('隐私设置中心'))}
     ${line('outbox',tr('待发送消息'))}
     ${line('securityCenter',tr('安全、加密与备份'))}
     ${line('devices',tr('登录设备管理'))}
@@ -190,6 +191,7 @@ function userCard(id){
     <div class="bio"><span>${tr('账号')}</span>@${e(u.handle)}</div>${p.aliases[id]?`<div class="bio"><span>${tr('昵称')}</span>${e(u.name)}</div>`:''}
     ${u.region?`<div class="bio"><span>${tr('地区')}</span>${e(u.region)}</div>`:''}${u.gender?`<div class="bio"><span>${tr('性别')}</span>${e(tr(u.gender))}</div>`:''}
     ${u.bio?`<div class="bio"><span>${tr('个性签名')}</span>${e(u.bio)}</div>`:''}
+    ${id===db.me||isFriend(id)?line('postProfile',tr('朋友圈主页'),'',id):''}
     ${id!==db.me&&isFriend(id)?line('tags',tr('联系人标签'),e((p.tags[id]||[]).join(tr('、'))||tr('添加')),id):''}
     ${id!==db.me?line('alias',tr('设置备注'),'',id):''}
     <div class="center"><button class="primary" data-do="${id===db.me?'profile':isFriend(id)?'dm':'inviteMember'}" data-id="${e(id)}">${id===db.me?tr('编辑资料'):isFriend(id)?tr('发消息'):tr('添加好友')}</button></div></div>`;
@@ -228,7 +230,8 @@ function chooseTarget(title,confirm){
 }
 function starType(m){return {image:'图片',file:'文件',video:'视频',voice:'语音',text:m.note?'笔记':'聊天记录'}[m.kind]}
 function starList(){
-  return ['全部收藏','聊天记录','图片','视频','文件','语音','笔记'].map((n,i)=>`<button data-do="category" data-id="${n}" class="row compact ${category===n?'sel':''}">${icon(['star','chat','image','camera','folder','mic','edit'][i])}${tr(n)}</button>`).join('')+starFolders();
+  return ['全部收藏','聊天记录','图片','视频','文件','语音','笔记'].map((n,i)=>`<button data-do="category" data-id="${n}" class="row compact ${category===n?'sel':''}">${icon(['star','chat','image','camera','folder','mic','edit'][i])}${tr(n)}</button>`).join('')+
+    `<button data-do="postView" data-id="favorites" class="row compact">${icon('moments')}${tr('收藏的动态')}</button>`+starFolders();
 }
 function renderStars(){
   $('#heading').textContent=category.startsWith('收藏夹 · ')?tr('收藏夹 · {0}',category.slice(6)):tr(category);
@@ -247,44 +250,4 @@ function writeNote(id){
     else p.stars.unshift({id:localID(),note:true,kind:'text',text,source:'我的笔记',starAt:Date.now()});
     category='笔记';clearSearch();save(0);render();
   });
-}
-function posts(){return db.posts.slice().sort((a,b)=>b.at-a.at)}
-function renderFeed(force=false){
-  $('#heading').textContent=tr('朋友圈');$('#headtools').innerHTML=btn('newPost','camera',tr('发表动态'),'',23);
-  const out=`<div class="feedWrap"><div class="cover"><div>${e(display(db.me))} ${avatar(db.me,64,true)}</div></div>
-    ${posts().map(t=>`<article class="post">${avatar(t.from,42,true)}<div class="postMain">
-      <button class="author" data-do="person" data-id="${e(t.from)}">${e(display(t.from))}</button>
-      <p>${e(t.text)}</p>
-      <div class="photos ${t.files.length===1?'one':''}">${t.files.map(f=>`<img alt="${tr('动态图片')}" ${src(f)} data-do="photo" data-id="${e(f)}">`).join('')}</div>
-      <div class="postFoot"><time>${time(t.at)}</time>${t.from===db.me?btn('removePost','trash',tr('删除动态'),t.id,15):''}<div class="space"></div>
-        ${btn('like','heart',t.likes.includes(db.me)?tr('取消赞'):tr('赞'),t.id,18,t.likes.includes(db.me)?'liked':'')}${btn('comment','reply',tr('评论'),t.id,18)}</div>
-      ${t.likes.length||t.comments.length?`<div class="reactions">${t.likes.length?`<div class="likes">${icon('heart',15)} ${t.likes.map(id=>e(display(id))).join('，')}</div>`:''}
-        ${t.comments.map(r=>`<p><b>${e(display(r.from))}</b>：${e(r.text)}</p>`).join('')}</div>`:''}
-    </div></article>`).join('')||empty(tr('点击相机，发表第一条动态'),'camera')}</div>`;
-  const y=$body.scrollTop;$body.className='scroll feed';
-  if(force||renderFeed.html!==out){$body.innerHTML=out;renderFeed.html=out;$body.scrollTop=force?0:y}
-}
-let postFiles=[];
-function makePost(){
-  postFiles=[];
-  modal(tr('发表动态'),`<textarea class="postText" id="postText" maxlength="16000" placeholder="${tr('这一刻的想法…')}"></textarea><div id="postFiles"></div>
-    <p class="description">${tr('好友可见，包含以后添加的好友')}</p>`,tr('发表'),async()=>{
-      const text=$('#postText').value.trim();
-      const files=[];
-      for(const f of postFiles){
-        const up=await upload(f);
-        if(up.kind!=='image')throw new Error(tr('不支持这种图片格式'));
-        files.push(up.id);
-      }
-      await api('post',{text,files});await refresh();renderFeed(true);hydrate($body);
-    },'newPost');
-  showPostFiles();onClose=()=>{postFiles.forEach(f=>URL.revokeObjectURL(f.tmp));postFiles=[]};
-}
-function showPostFiles(){
-  $('#postFiles').innerHTML=postFiles.map((f,i)=>`<button data-do="unpick" data-id="${i}" title="${tr('移除')}"><img src="${f.tmp}" alt="${tr('待发送图片')}">×</button>`).join('')+(postFiles.length<9?btn('postImages','plus',tr('添加图片'),'',28):'');
-}
-async function postAction(action,id,text){
-  const t=posts().find(t=>t.id===id);
-  if(!t)return;
-  await api(action,{id,text});await refresh()
 }

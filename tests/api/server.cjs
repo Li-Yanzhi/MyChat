@@ -549,6 +549,115 @@ test('multiple quotes validate every reference, including on outbox retries',asy
   });
 });
 
+test('disappearing messages wait for original readers, respect privacy and expire across restarts',async t=>{
+  const dir=directory(t),a=client(),b=client(),c=client(),d=client();
+  let group,deadline;
+  await serve(dir,async()=>{
+    await a.request('register',{handle:'author',password:random()});
+    const actor=(await a.state()).me,peers=[];
+    for(const [peer,handle] of [[b,'reader'],[c,'second'],[d,'later']]){
+      await peer.request('register',{handle,password:random()});
+      const uid=(await peer.state()).me;
+      peers.push(uid);
+      if(peer===b){
+        await b.request('privacy',{actor:uid,presence:'hidden',strangers:'deny'});
+        await a.request('friend',{id:handle},400);
+        await b.request('privacy',{actor:uid,presence:'hidden',strangers:'silent'});
+      }
+      await a.request('friend',{id:handle,text:'hello'});
+      if(peer===b)assert.equal((await b.state()).requests[0].verification,'');
+      await peer.request('answerFriend',{id:actor,enabled:true});
+    }
+    assert.equal((await a.state()).users.find(u=>u.id===peers[0]).online,false);
+    group=(await a.request('chat',{members:peers.slice(0,2),name:'private'})).id;
+    const payload={actor,id:randomUUID(),chat:group,text:'burn',burnAfterRead:10};
+    await a.request('send',{...payload,destroyAfter:10},400);
+    const {id}=await a.request('send',payload);
+    await a.request('send',{...payload,burnAfterRead:20},400);
+    await a.request('forwardBatch',{chat:group,id:group,ids:[id]},400);
+    await a.request('edit',{chat:group,add:[peers[2]]});
+    const read=async peer=>(await peer.state()).chats.find(c=>c.id===group).messages[0];
+    assert.equal((await read(d)).text,'');
+    const ack=async(peer,actor)=>peer.request('ack',{actor,acks:[{chat:group,read:1,delivered:1}]});
+    await b.request('readPrivacy',{enabled:true});
+    await ack(b,peers[0]);
+    assert.equal((await read(a)).expiresAt,undefined);
+    const before=Date.now();
+    await ack(c,peers[1]);
+    deadline=(await read(a)).expiresAt;
+    assert.ok(deadline>=before+10000&&deadline<=Date.now()+10000);
+    await a.request('send',{chat:group,text:'timer',destroyAfter:10});
+    const {messages}= (await a.state()).chats.find(c=>c.id===group);
+    assert.equal(messages[1].expiresAt-messages[1].at,10000);
+    deadline=Math.max(deadline,messages[1].expiresAt);
+  });
+  await serve(dir,async()=>{
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now()+50)));
+    const {messages}=(await b.state()).chats.find(c=>c.id===group);
+    assert.equal(messages.length,2);
+    assert.ok(messages.every(m=>m.revoked&&m.expired&&!m.text));
+  });
+});
+
+test('personal export is scoped; deletion can be cancelled, then purges data after seven days',async t=>{
+  const dir=directory(t),a=client(),b=client(),other=client();
+  const account={handle:'departing',password:random()};
+  let actor,chat,file;
+  await serve(dir,async()=>{
+    await a.request('register',account);
+    actor=(await a.state()).me;
+    await other.request('login',account);
+    await b.request('register',{handle:'remaining',password:random()});
+    await a.request('friend',{id:'remaining'});
+    chat=(await b.request('answerFriend',{id:actor,enabled:true})).id;
+    await a.request('send',{chat,text:'owned'});
+    await b.request('send',{chat,text:'peer'});
+    await b.request('send',{chat,text:'awaiting deleted reader',burnAfterRead:60});
+    await a.request('send',{chat,text:'ephemeral',burnAfterRead:60});
+    const upload=new FormData();
+    upload.append('file',new Blob(['sample'],{type:'text/plain'}),'delete.txt');
+    file=(await a.request('upload',upload)).id;
+    await a.request('send',{chat,file,kind:'file'});
+    await a.request('post',{text:'removed post'});
+    await a.request('prefs',{draft:{[chat]:'draft'}});
+    const auth={actor,password:account.password};
+    await a.request('exportData',{actor,password:random()},400);
+    const data=await a.request('exportData',auth);
+    assert.deepEqual(data.chats.find(c=>c.id===chat).messages.map(m=>m.text),['owned','']);
+    assert.equal(JSON.parse(data.preferencesJson).draft[chat],'draft');
+    assert.equal(data.files[0].id,file);
+    assert.ok(!JSON.stringify(data).includes(account.password));
+    const time=Date.now(),grace=7*86400000;
+    const result=await a.request('deleteAccount',auth);
+    assert.ok(result.deleteAfter>=time+grace&&result.deleteAfter<=Date.now()+grace);
+    assert.deepEqual(await a.state(),result);
+    await other.request('state',undefined,401);
+    await a.request('send',{chat,text:'blocked'},403);
+    await a.request('cancelDeletion',{password:random()},400);
+    await a.request('cancelDeletion',auth);
+    assert.equal((await a.state()).me,actor);
+    await a.request('deleteAccount',auth);
+  });
+  const db=new DatabaseSync(path.join(dir,'mychat.sqlite'));
+  try{
+    const doc=JSON.parse(Buffer.from(db.prepare('SELECT document FROM app_state').get().document));
+    doc.deleteAfter[actor]=Date.now()-1;
+    db.prepare('UPDATE app_state SET document=?').run(Buffer.from(JSON.stringify(doc)));
+  }finally{db.close()}
+  await serve(dir,async()=>{
+    await a.request('login',account,401);
+    const state=await b.state();
+    assert.equal(state.posts.length,0);
+    const messages=state.chats.find(c=>c.id===chat).messages;
+    assert.equal(messages[1].text,'peer');
+    assert.ok(messages[2].expired&&!messages[2].text);
+    assert.ok(messages.filter(m=>m.from===actor).every(m=>m.expired&&!m.text&&!m.file));
+    await b.request('send',{chat,text:'no longer deliverable'},400);
+    assert.ok(!fs.existsSync(path.join(dir,'files',file)));
+    assert.ok(!fs.existsSync(path.join(dir,`prefs-${actor}.json`)));
+  });
+});
+
 test('automatic expiry respects author, preserves sequence and sends a tombstone in deltas',async t=>{
   await serve(directory(t),async()=>{
     const a=client();

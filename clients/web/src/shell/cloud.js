@@ -43,6 +43,7 @@ function showSitePolicy(){
   }
   const signup=$('#signup');
   if(!signup)return;
+  $('#emailRecovery').hidden=!sitePolicy.emailRecovery;
   signup.disabled=maintenance||!registrationEnabled;
   signup.textContent=signup.disabled?tr('暂停注册'):tr('注册');
   if(signup.disabled&&signup.classList.contains('chosen'))$('#signin').click();
@@ -82,6 +83,7 @@ function cloudLogin(){
         <div id="authError" role="alert"></div><button class="authSubmit" type="submit">${tr('登录网页版')}</button>
       </form>
       <button class="link" id="resetAccount">${tr('使用恢复码重设密码')}</button>
+      <button class="link" id="emailRecovery" data-do="emailRecovery" hidden>${tr('通过邮箱重设密码')}</button>
       <p class="securityNote">${tr('普通消息保存在云端。敏感内容请使用加密发送。')}</p>
       ${platform||document.body.dataset.webOnly?'':`<div class="downloadTitle"><a href="/download">${tr('下载桌面客户端')}</a></div>${downloads()}`}
     </div></section></section>`;
@@ -114,7 +116,7 @@ function cloudLogin(){
         handle:$('#handle').value,password:$('#password').value,name:register?$('#displayName').value:'',
         inviteCode:register?$('#inviteCode').value.trim():''});
       $('#password').value='';
-      const state=await api('state');setup(state);box.replaceChildren();
+      const state=await api('state');setup(state);if(!state.deleteAfter)box.replaceChildren();
     }catch(err){if(err.status===401)$('#factorLabel').hidden=false;if(err.status===403||err.status===503)refreshSite();$('#authError').textContent=err.message||tr('连接失败，请重试')}
     finally{button.disabled=false}
   };

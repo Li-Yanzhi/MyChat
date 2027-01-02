@@ -10,10 +10,12 @@ axum = { version = "0.8", features = ["ws", "multipart"] }
 base64 = "0.22"
 data-encoding = "2"
 fs2 = "0.4"
+hmac = "0.12"
 httpdate = "1"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
 mime = "0.3"
 p256 = "0.13"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 web-push-native = { version = "0.4", default-features = false }

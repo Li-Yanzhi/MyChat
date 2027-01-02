@@ -1,0 +1,34 @@
+#sfu{position:fixed;inset:0;z-index:15;background:#111b23;color:#ebf3fa;display:flex;flex-direction:column;gap:12px;padding:16px}
+#sfu .sfuLine{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#sfu button,#sfu select{padding:9px 12px;background:#263947;color:#fff;border:1px solid #395367;border-radius:8px;font-size:13px;cursor:pointer}
+#sfu button:hover:not(:disabled){background:#375569}
+#sfu button:disabled,#sfu select:disabled{opacity:.5;cursor:default}
+#sfu button:focus-visible,#sfu select:focus-visible{outline:2px solid #65dfa6}
+#sfu #sfuStart,#sfu #sfuMinutes{background:#176347}
+#sfu #sfuLeave{background:#ac3e46}
+#sfuStatus{margin-right:auto;color:#ffbf97}
+#sfu .sfuStage{flex:1;min-height:0;display:grid;grid-template-columns:1fr min(32%,365px);gap:12px}
+#sfuVideo{overflow:auto;display:grid;gap:6px;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+#sfuVideo>div{position:relative;background:#081016;border-radius:9px;overflow:hidden}
+#sfuVideo video{display:block;width:100%;max-height:70dvh;object-fit:contain;aspect-ratio:16/9}
+#sfuVideo span{position:absolute;left:0;bottom:0;padding:5px 10px;background:#000a}
+#sfu .sfuSide{min-height:0;overflow:auto;background:#192833;border-radius:10px;display:flex;flex-direction:column;gap:12px;padding:12px;overflow-wrap:anywhere}
+#sfuPeople{max-height:35dvh;overflow:auto;min-height:42px;flex-shrink:0}
+#sfuPeople>div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #ffffff19}
+#sfuPeople button{flex-shrink:0;padding:5px 9px}
+#sfu label{display:block;cursor:pointer;font-size:13px;line-height:1.6}
+#sfu input{margin-right:7px;accent-color:#52dfaf}
+#sfu input[type=checkbox]{appearance:auto;width:16px;height:16px;vertical-align:middle}
+#sfu input:focus-visible{outline:2px solid #65dfa6}
+#sfu #sfuText{flex:1;min-width:100px;background:#111b23;color:#fff;padding:8px;border:1px solid #395367;border-radius:7px}
+#sfu .sfuConsent{display:grid;gap:8px}
+#sfuVotes{color:#9ec2ce}
+#sfuCaptions{flex:1;min-height:60px;overflow:auto;user-select:text}
+#sfuTools{justify-content:center}
+@media(max-width:740px){
+  #sfu{padding:8px;gap:8px}
+  #sfu .sfuStage{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+  #sfu .sfuStage:has(#sfuVideo:empty){grid-template-rows:0 1fr}
+  #sfu button,#sfu select{padding:6px 8px;font-size:12px}
+  #sfuVideo{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+}

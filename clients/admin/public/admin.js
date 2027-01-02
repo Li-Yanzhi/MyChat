@@ -7,7 +7,7 @@ const time=new Intl.DateTimeFormat(MyChatI18n.locale,{dateStyle:'short',timeStyl
 const typeNames={text:tr('文本'),image:tr('图片'),video:tr('视频'),voice:tr('语音'),file:tr('文件'),
   sealed:tr('加密消息'),poll:tr('投票'),bundle:tr('聊天记录'),points:tr('积分'),revoked:tr('已撤回'),unknown:tr('未知')};
 const actionNames={disable:tr('停用账号'),enable:tr('启用账号'),signout:tr('退出所有设备'),access:tr('角色与配额'),
-  settings:tr('站点设置'),invite:tr('生成邀请码'),revoke:tr('撤销邀请码'),redeem:tr('使用邀请码')};
+  settings:tr('站点设置'),ai:tr('AI 服务'),invite:tr('生成邀请码'),revoke:tr('撤销邀请码'),redeem:tr('使用邀请码')};
 const roleNames={admin:tr('管理员'),moderator:tr('用户管理人员'),monitor:tr('监控员'),user:tr('普通用户')};
 const MiB=1024*1024;
 let users=[],events=[],samples=[],role='',settingsDirty=false,refreshing=false,acting=false,accessLost=false,actionVersion=0;
@@ -64,6 +64,7 @@ async function api(path,body){
       accessLost=true;
       users=[];events=[];samples=[];
       byId('access').close();
+      byId('ai-services').replaceChildren();
       hideCode();
       for(const id of ['service','application','messages','attachments','users','invitations','audit','history','charts','alerts'])
         byId(id).replaceChildren();
@@ -204,6 +205,55 @@ function showSettings(settings){
   }
 }
 
+const aiDirty=new Set();
+for(const [service,title,url] of [
+  ['chat',tr('对话模型'),'https://api.openai.com/v1/chat/completions'],
+  ['transcription',tr('语音转文字'),'https://api.openai.com/v1/audio/transcriptions']
+]){
+  const form=node('form');
+  form.id='ai-'+service;
+  form.autocomplete='off';
+  form.innerHTML=`<h3>${title}</h3>
+    <label><input type="checkbox" name="enabled"> ${tr('启用')}</label>
+    <label>${tr('接口地址')}<input type="url" name="endpoint" maxlength="2048" placeholder="${url}"></label>
+    <label>${tr('模型名称')}<input name="model" maxlength="200"></label>
+    <label>${tr('密钥')} <small></small><input name="key" type="password" autocomplete="new-password" maxlength="4096"></label>
+    <label><input name="clearKey" type="checkbox"> ${tr('清除密钥并关闭服务')}</label>
+    <button type="submit">${tr('保存')}</button> <span role="status"></span>`;
+  const f=form.elements,status=form.querySelector('[role=status]');
+  form.oninput=()=>{
+    aiDirty.add(service);
+    status.textContent=tr('尚未保存');
+    if(f.clearKey.checked){f.enabled.checked=false;f.key.value=''}
+    f.enabled.disabled=f.key.disabled=f.clearKey.checked;
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const body={service,enabled:f.enabled.checked,endpoint:f.endpoint.value.trim(),model:f.model.value.trim(),
+      key:f.key.value,clearKey:f.clearKey.checked};
+    f.key.value='';
+    change('ai',body,data=>{
+      aiDirty.delete(service);
+      showAI(data);
+      status.textContent=tr('AI 服务已保存');
+    });
+  };
+  byId('ai-services').append(form);
+}
+
+function showAI(config){
+  for(const [service,item] of Object.entries(config)){
+    if(aiDirty.has(service))continue;
+    const form=byId('ai-'+service),f=form.elements;
+    f.enabled.checked=item.enabled;
+    f.endpoint.value=item.endpoint;
+    f.model.value=item.model;
+    f.key.value='';
+    f.clearKey.checked=f.enabled.disabled=f.key.disabled=false;
+    form.querySelector('small').textContent=item.hasKey?tr('已配置'):tr('未配置');
+  }
+}
+
 function showInvitations(list){
   if(!list.length){rows('invitations',[[tr('尚未发放邀请码')]],4);return}
   byId('invitations').replaceChildren(...list.reverse().map(item=>{
@@ -248,10 +298,10 @@ async function refresh(){
     showStatus(status);
     const paths=['history'];
     if(role!=='monitor')paths.push('users','access');
-    if(role==='admin')paths.push('settings','invitations','audit');
+    if(role==='admin')paths.push('settings','invitations','audit','ai');
     const values=await Promise.all(paths.map(path=>api(path)));
     if(accessLost||version!==actionVersion||acting)return;
-    const [history,accounts,access,settings,invitations,audit]=values;
+    const [history,accounts,access,settings,invitations,audit,ai]=values;
     if(!samples.length||history.at(-1)?.sampledAt!==samples.at(-1)?.sampledAt){
       samples=history;
       showHistory();
@@ -264,7 +314,7 @@ async function refresh(){
     }
     if(settings){
       events=audit;
-      showSettings(settings);showInvitations(invitations);showAudit();
+      showSettings(settings);showInvitations(invitations);showAudit();showAI(ai);
       for(const el of document.querySelectorAll('[data-admin]'))el.hidden=false;
     }
   }catch(error){
@@ -359,7 +409,7 @@ byId('range').addEventListener('change',showHistory);
 byId('audit-search').addEventListener('input',showAudit);
 byId('search').addEventListener('input',showUsers);
 byId('refresh').addEventListener('click',refresh);
-MyChatI18n.beforeChange=()=>!acting&&((!settingsDirty&&byId('issued').hidden)||
+MyChatI18n.beforeChange=()=>!acting&&((!settingsDirty&&!aiDirty.size&&byId('issued').hidden)||
   confirm(tr('切换语言将重新加载页面，未保存的更改和新邀请码将不再显示。继续吗？')));
 document.addEventListener('DOMContentLoaded',()=>{
   setInterval(()=>{if(!document.hidden)refresh()},15000);

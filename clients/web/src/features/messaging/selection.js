@@ -3,7 +3,9 @@ const selectionBar=$('#selectionBar'),selectionBox=$('#selectionBox');
 let selectionChat='',picked=new Set(),selectionAnchor='',selectionDrag,dragFrame,ignoreDragClick=false;
 const referencesOf=m=>m.reply?[m.reply,...(m.alsoReply||[])]:[];
 const selectable=()=>messages(current()).filter(m=>!m.revoked);
-const canForward=m=>!m.poll&&['text','image','file','video','voice'].includes(m.kind);
+const selectedMessages=()=>selectable().filter(m=>picked.has(m.id));
+const canForward=m=>!disappearing(m)&&!m.poll&&['text','image','file','video','voice'].includes(m.kind);
+const canQuote=m=>!disappearing(m)&&m.kind!=='sealed';
 
 $('.selectionActions').innerHTML=[
   ['forwardSelected','forward',tr('逐条转发')],['mergeSelected','chat',tr('合并转发')],
@@ -26,7 +28,7 @@ function markPicked(row,on){
 }
 function syncSelection(){
   if(selectionChat!==selected||!active()||!current())return cancelSelection();
-  const items=selectable().filter(m=>picked.has(m.id));
+  const items=selectedMessages();
   picked=new Set(items.map(m=>m.id));
   selectionBar.hidden=false;
   $('#editor').classList.add('selecting');
@@ -38,9 +40,9 @@ function syncSelection(){
     const on=picked.has(row.dataset.mid);
     if(row.classList.contains('picked')!==on)markPicked(row,on);
   }
-  const n=items.length,forwardable=items.every(canForward),quotable=items.every(m=>m.kind!=='sealed');
+  const n=items.length,forwardable=items.every(canForward),quotable=items.every(canQuote);
   $('#selectionCount').textContent=tr('已选 {0} 条',n);
-  $('#selectionHint').textContent=n>30?tr('转发或引用最多 30 条'):!quotable?tr('加密消息不可转发或引用'):
+  $('#selectionHint').textContent=n>30?tr('转发或引用最多 30 条'):items.some(disappearing)?tr('限时消息不可转发或引用'):!quotable?tr('加密消息不可转发或引用'):
     !forwardable?tr('所选消息含不可转发的内容'):small()?tr('点按消息进行选择'):tr('点击或拖框选择 · Shift 连选 · Esc 退出');
   const forward=$('[data-do=forwardSelected]');
   forward.querySelector('span').textContent=n===1?tr('单条转发'):tr('逐条转发');
@@ -73,6 +75,17 @@ actionMap.mergeSelected=()=>forwardMessages([...picked],true);
 actionMap.deleteSelected=()=>deleteMessages([...picked]);
 actionMap.quoteSelected=()=>quoteMessages([...picked]);
 
+document.addEventListener('copy',ev=>{
+  if(ev.defaultPrevented||!ev.clipboardData||!picked.size||selectionChat!==selected||!active()||!current())return;
+  if(!$('#shade').hidden||drawer||!$pop.hidden||window.getSelection()?.toString())return;
+  if(document.activeElement.matches('input,textarea,select')||document.activeElement.isContentEditable)return;
+  const items=selectedMessages();
+  if(!items.length)return;
+  ev.clipboardData.setData('text/plain',items.map(preview).join('\n'));
+  ev.preventDefault();
+  toast(tr('已复制'));
+});
+
 function forwardMessages(ids,merge){
   const chat=selected;
   const mode=merge?tr('合并转发'):ids.length===1?tr('单条转发'):tr('逐条转发');
@@ -100,7 +113,7 @@ function deleteMessages(ids){
 }
 function quoteMessages(ids){
   const wanted=new Set(ids);
-  quoteIds=selectable().filter(m=>wanted.has(m.id)&&m.kind!=='sealed').map(m=>m.id);
+  quoteIds=selectable().filter(m=>wanted.has(m.id)&&canQuote(m)).map(m=>m.id);
   cancelSelection();renderQuote();$compose.focus();
 }
 function renderQuote(){

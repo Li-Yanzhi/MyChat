@@ -399,6 +399,9 @@ const OPTIONAL_MAPS: &[&str] = &[
     "security",
     "push",
     "readPrivate",
+    "privacy",
+    "deleteAfter",
+    "pendingCleanup",
     "devices",
     "greetings",
     "groupLinks",
@@ -522,8 +525,18 @@ fn normalize(mut db: Value) -> Result<Value> {
     for post in db["posts"].as_array_mut().unwrap() {
         defaults(
             post,
-            &json!({"id":"","from":"","at":0,"text":"","files":[],"likes":[],"comments":[]}),
+            &json!({"id":"","from":"","at":0,"text":"","files":[],"likes":[],"comments":[],
+                "topics":[],"favorites":[]}),
         )?;
+        ensure!(
+            post.get("audience")
+                .is_none_or(|v| v.is_array() && arr(v).iter().all(Value::is_string))
+                && post.get("due").is_none_or(Value::is_i64)
+                && post.get("video").is_none_or(Value::is_string)
+                && arr(&post["topics"]).iter().all(Value::is_string)
+                && arr(&post["favorites"]).iter().all(Value::is_string),
+            "朋友圈记录损坏"
+        );
         for comment in post["comments"].as_array_mut().unwrap() {
             defaults(comment, &json!({"from":"","at":0,"text":""}))?;
         }

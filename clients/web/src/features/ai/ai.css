@@ -1,0 +1,8 @@
+#modal.aiPanel{width:min(540px,94vw)}
+.aiPanel .line select{max-width:68%;text-overflow:ellipsis}
+.aiPanel .checkRow input{flex:none}
+.aiPanel .checkRow span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.aiPanel .checkRow small{display:block}
+.aiPanel .messageInput{height:160px}
+.aiPanel .link{margin:14px 14px 0 0}
+.aiPanel .discussionRow p{unicode-bidi:plaintext}

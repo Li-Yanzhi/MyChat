@@ -16,9 +16,12 @@ MyChat supports English and Chinese. Choose a language in the site header, on th
 
 ## 1.7.0 使用指南
 
+- **隐私与账号**：在「更多 → 设置 → 隐私设置中心」设置在线范围、管理陌生人消息、查看登录安全选项、导出个人数据或申请注销。聊天工具栏沙漏可发送阅后即焚或定时销毁文字。请先了解[范围、冷静期和清理限制](PRIVACY.md)。
+- **朋友圈**：发布图文或短视频时可加话题、选择可见好友或设定发布时间。通过作者资料浏览主页、时间轴与相册，收藏仅本人可见。详见[朋友圈规则](API.md#朋友圈)。
+- **AI 助手**：管理员分别[配置对话和语音转文字服务](API.md#ai-助手与语音转文字)后，点击聊天工具栏的星形按钮，或右键未读会话选择摘要。逐次核对内容和目标服务后再发送，不会自动读取全部聊天记录。
 - **聊天**：点消息旁的「…」或右键，编辑自己的普通文字、查看编辑记录、设置稍后提醒或展开楼中楼讨论。回复也会出现在主聊天中。语音旁的倍速按钮可在 0.75× 至 2× 间切换。
 - **选择消息**：点击文字气泡、工具栏的「选择消息」或消息菜单的「多选」。继续点按可勾选或取消，`Shift` 点击可连续选择。按住鼠标左键从聊天空白处拖框，或从文字气泡拖出其上下边界，靠近上下边缘会自动滚动；按住 `Ctrl` / `⌘` 拖框可追加选择。按 `Esc` 或「取消」退出，不清空草稿。
-- **批量操作**：底部可以单条或逐条转发、合并转发、引用回复和删除。转发和引用按原聊天顺序，每次最多 30 条。合并记录保留昵称、时间及附件，不包含编辑历史。加密消息不可转发或引用，投票、积分和已合并的记录不可再转发。删除只同步到自己账号的设备，不会为其他人撤回、删除附件或取消交易。
+- **批量操作**：多选后按 `Ctrl+C`（macOS 为 `⌘C`）按聊天顺序复制纯文本，消息之间换行，附件显示名称或类型，加密和限时消息仅显示占位提示。底部可以单条或逐条转发、合并转发、引用回复和删除。转发和引用按原聊天顺序，每次最多 30 条。合并记录保留昵称、时间及附件，不包含编辑历史。加密消息不可转发或引用，投票、积分和已合并的记录不可再转发。删除只同步到自己账号的设备，不会为其他人撤回、删除附件或取消交易。
 - **查找**：左侧搜索框跨会话查找文字、文件名和合并记录，在本机使用浏览器的中文分词能力匹配多个关键词，不搜索密文。聊天工具栏的历史按钮可按日期、发送人、附件类型组合筛选。「未读会话」跳到首条未读，右键单个会话也可跳转。
 - **定时任务**：工具栏时钟用于定时发送普通文字。服务器每 5 秒检查一次，停服或维护期间的任务会在恢复后处理。发送时以当时的会话成员为准。「设置 → 定时发送与稍后提醒」可以查看、取消任务。提醒在客户端内显示，离线时下次打开可见。
 - **消息保留**：在「聊天信息」中设置本人之后发送的消息保留时间，默认永久。到期后服务端用过期标记替换原文和编辑历史，保留回执顺序。不影响交易、投票、已转发或收藏的副本、下载、备份及附件文件。
@@ -174,3 +177,38 @@ scripts/build-mac.sh
 ## 数据与限制
 
 适合小规模单实例使用。注册默认开放，仅锁形入口单独加密正文和附件，普通消息未做端到端加密。数据目录包含账号、消息和附件，请限制访问、定期停服备份，勿放入公开目录或提交到 Git。示例 systemd 服务使用 `/var/lib/mychat`，与上面手动运行的目录不同。
+
+## 独立视频会议 / LiveKit WebRTC SFU
+
+原有群聊中的 9 人加密会议不变。登录后通过 **＋ → 视频会议** 创建独立会议或粘贴邀请，无需先建群。主持人可复制邀请链接、锁定入会、移出成员、结束全体。链接是入会凭据，任何持有者登录后均可使用，请私下分享。每人只允许一个席位，最多 50 人，主持人退出或控制连接失效会结束会议。房间、投票和实时字幕不写入聊天记录；会议控制状态在单实例内存中，重启失效。
+
+1. 构建前运行 `npm ci`，再按上文构建 Rust 服务器。SDK、背景分割模型和 WASM 随程序嵌入，同源按需加载。未配置 `MYCHAT_LIVEKIT_URL` 时独立会议不可用，其余功能仍可用。
+2. 单独部署 [LiveKit Server](https://docs.livekit.io/home/self-hosting/deployment/)，配置匹配的 API 密钥及 `room.max_participants: 50`，关闭自动录制、自动导出、第三方转写和不必要的机器人。为专用域名配置受信任的 TLS，反向代理 WebSocket、HTTPS 及 `/twirp/livekit.RoomService/*` 到 LiveKit；MyChat 的 `/api/sfu` 也须允许 WebSocket 升级。按实际配置放通 ICE UDP/TCP，跨 NAT 配置 TURN/TLS，并确认外网客户端能连通。勿把带访问令牌的请求 URL 写入代理日志。
+3. 仅在 **MyChat 服务进程** 设置以下环境变量并重启。生产要求 `wss://` 源地址（不带路径），本地开发允许 `ws://127.0.0.1:7880`。密钥由部署系统注入，生产密钥至少 32 字节，勿写入前端或版本库。
+
+```sh
+export MYCHAT_LIVEKIT_URL=wss://media.example.com
+export LIVEKIT_API_KEY='<matching API key>'
+export LIVEKIT_API_SECRET='<matching secret>'
+```
+
+独立会议使用 WebRTC 传输加密，不是端到端加密，必须信任 SFU。浏览器默认关闭麦克风和摄像头；支持自适应订阅、动态分层发送、屏幕共享和举手，向浏览器请求回声消除、降噪与自动增益。背景虚化与本地图片替换需支持相应 WebGL/视频处理能力。字幕可手动输入，语音字幕须开启麦克风后主动启用，依赖支持 `SpeechRecognition.processLocally` 的浏览器和已安装的离线语言包，不回退到云识别。字幕通过 MyChat 广播给参会者。
+
+录制、向 AI 分享字幕是两项独立授权，默认均未同意。所有当前成员明确同意后，主持人才能分别启动本地混合录制，或勾选字幕打开纪要核对窗口；AI 另需配置和最终确认，不会自动上传。成员变动清空字幕及授权并停止录制；撤回录制同意也会停止。录制使用主持人浏览器实际收到的音视频，非服务器全轨归档；请保持该页面在前台，正常停止会下载，约 512 MiB 自动停止，关闭页面或崩溃可能丢失文件。无法限制操作系统录屏或其他客户端自行采集。
+
+### 本地验证 / Local verification
+
+准备 Playwright Chromium 或设置 `BROWSER_BIN` 指向 Chromium/Edge，`LIVEKIT_BIN` 指向 `livekit-server` 可执行文件（测试用 1.14.1），可选 `MYCHAT_BIN` 指向独立 MyChat 测试程序。脚本使用本机回环端口 19479–19482、一次性密钥及 `build/` 下隔离的数据目录，结束时清理；请串行运行。
+
+支持 WebGL 的浏览器可设置 `SFU_EFFECTS=1`，额外验证通话中切换背景模糊及本地图片后能继续接收视频。模型来源、版本和 SHA-256 见 [第三方声明](clients/web/public/sfu/NOTICE.txt)。
+
+```sh
+cargo test --manifest-path server/Cargo.toml sfu::
+cargo build --manifest-path server/Cargo.toml
+node tests/e2e/sfu.cjs
+node tests/e2e/sfu-load.cjs
+```
+
+首个脚本验证 3 个真实测试账号之间的邀请码、WebRTC 音视频、举手、字幕、授权、入会自动停止录制、移除与结束。第二个单独验证媒体面，直接签发隔离 SFU 的测试令牌，不创建 50 个账号。默认 `PEERS=50`、`PUBLISHERS=4`、`SECONDS_LIVE=30`；使用浏览器合成摄像头和麦克风，实际通过 WebRTC 编码、SFU 转发和解码，每人订阅一名其他发布者的音频及视频。要求所有成员在采样前后在线、人数相符、每人音视频接收字节及解码帧数均增加，否则非零退出。输出入会耗时、接收量、帧数、最低帧率及丢包数。此结果不等同于 50 路全互订、真实设备或公网生产容量；上线前请在独立压测环境增加发布人数、延长时长，分机实测实际画廊、弱网与 TURN，并观察 CPU、带宽、延迟、丢包和掉线率。
+
+**English:** Configure a dedicated TLS LiveKit origin, the matching server-only credentials above, ICE/TURN and WebSocket proxying. Set the LiveKit room limit to 50 and disable automatic recording/transcription. Choose **＋ → Video meeting** to create a room or join with an invitation. Signed-in invitation holders can join until the host locks or ends the meeting. This SFU service is not end-to-end encrypted. Local recording and AI caption sharing require separate unanimous consent; membership changes stop recording and clear both grants. Speech captions require on-device recognition and offline language packs. The load script measures 50 local WebRTC participants with four synthetic publishers and one audio/video pair per receiver, not full-mesh subscriptions or WAN capacity.

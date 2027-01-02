@@ -52,6 +52,9 @@ button, summary { cursor: pointer; }
 summary, #settings label, dialog label { display: block; margin-top: .8rem; }
 #settings .toolbar label { margin: 0; }
 #settings button { margin-top: 1rem; }
+#ai-services form { min-width: 0; }
+#ai-services label { display: block; margin: .7rem 0; }
+#ai-services input:not([type=checkbox]) { display: block; width: 100%; }
 dialog { padding: 1.25rem; }
 dialog h2 { overflow-wrap: anywhere; }
 dialog::backdrop { background: #13213480; }

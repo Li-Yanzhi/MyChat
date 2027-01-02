@@ -6,7 +6,7 @@ const actionMap={
   search(){if(small())document.body.classList.remove('detail');$search.focus();$search.select()},
   fileCenter:()=>openFileCenter(),popChat:()=>openChatWindow(),
   clearSearch(){clearSearch();renderList();if(view==='favorites')renderStars();$search.focus()},
-  add(id,el){pop(el,[['addFriend',tr('添加好友'),'userplus'],['myQR',tr('我的二维码'),'qr'],['scanQR',tr('扫一扫'),'camera'],['new',tr('发起聊天'),'chat'],['assistant',tr('文件传输助手'),'transfer']])},
+  add(id,el){pop(el,[['addFriend',tr('添加好友'),'userplus'],['myQR',tr('我的二维码'),'qr'],['scanQR',tr('扫一扫'),'camera'],['new',tr('发起聊天'),'chat'],['sfu',tr('视频会议'),'callVideo'],['assistant',tr('文件传输助手'),'transfer']])},
   menu(id,el){pop(el,[['profile',tr('个人信息'),'contacts'],['wallet',tr('积分钱包'),'wallet'],['assistant',tr('文件传输助手'),'transfer'],'-',['settings',tr('设置'),'settings'],['about',tr('关于 MyChat'),'chat'],!document.body.dataset.webOnly&&['downloads',tr('下载客户端'),'download'],['logout',tr('退出登录'),'left']])},
   assistant(){openChat(db.chats.find(isSelfChat).id)},
   settings,profile,about,avatar:avatarSelect,avatarGroup,
@@ -99,20 +99,6 @@ const actionMap={
     downloadURL(url,el.dataset.name||'MyChat-'+Date.now()+url.slice(url.lastIndexOf('.')));
   },
   record:startRecording,stopRecord(){recorder?.stop()},
-  newPost:makePost,
-  postImages(){pick('image/*',true,files=>{
-    if(!$('#postFiles'))return;
-    for(const f of files){
-      if(postFiles.length===9){toast(tr('最多添加 9 张图片'));break}
-      if(!f.type.startsWith('image/')||f.size>50*1048576){toast(tr('请选择小于 50 MB 的图片'));continue}
-      f.tmp=URL.createObjectURL(f);postFiles.push(f);
-    }
-    showPostFiles();
-  })},
-  unpick(id){URL.revokeObjectURL(postFiles.splice(Number(id),1)[0].tmp);showPostFiles()},
-  like:id=>postAction('like',id),
-  comment(id){editValue(tr('评论'),'',1000,text=>{if(!text)throw new Error(tr('请输入评论'));return postAction('comment',id,text)})},
-  removePost(id){ask(tr('删除动态'),tr('该动态及所有评论将从朋友圈中移除。'),tr('删除'),()=>postAction('removePost',id))},
   retry:()=>boot()
 };
 function flip(key,id){
@@ -124,17 +110,20 @@ function messageMenu(id,target){
   if(!m||m.revoked)return;
   const remind=['remind',tr('稍后提醒'),'clock',id],discussion=[['quote',tr('引用回复'),'reply',id],['thread',tr('楼中楼讨论'),'chat',id],remind];
   const remove=[['batch',tr('多选'),'tick',id],m.from===db.me&&!m.poll&&m.kind!=='points'&&['revoke',tr('撤回'),'revoke',id],['delete',tr('删除'),'trash',id,'danger']];
+  if(disappearing(m))return pop(target,remove);
   if(m.kind==='sealed')return pop(target,[['openSealed',tr('解锁查看'),'lock',id],remind,...remove]);
   if(m.poll)return pop(target,[['react',tr('表情回应'),'smile',id],...discussion,...remove]);
   if(m.kind==='points')return pop(target,[['pointDetail',tr('查看详情'),'wallet',id],...discussion,...remove]);
   if(m.bundle)return pop(target,[['bundle',tr('查看聊天记录'),'history',id],...discussion,...remove]);
   pop(target,[m.kind==='text'?['copy',tr('复制'),'copy',id]:['download',tr('另存为…'),'download',m.file],
+    aiEligible(m)&&['ai',m.kind==='voice'?tr('语音转文字'):tr('AI 助手'),'ai',id],
     m.from===db.me&&m.kind==='text'&&['editMessage',tr('编辑'),'edit',id],m.revisions&&['revisions',tr('编辑记录'),'history',id],
     ['forward',tr('转发'),'forward',id],['react',tr('表情回应'),'smile',id],['star',tr('收藏'),'star',id],...discussion,'-',...remove]);
 }
 function chatMenu(id,target){
   const c=chatBy(id);
-  pop(target,[[ 'pin',p.pin[id]?tr('取消置顶'):tr('置顶'),'pin',id],['mute',p.mute[id]?tr('允许消息提醒'):tr('消息免打扰'),'mute',id],['chatGroup',tr('会话分组'),'folder',id],unread(c)&&['jumpUnread',tr('跳到首条未读'),'down',id],unread(c)&&['read',tr('标为已读'),'tick',id],'-',['hide',tr('不显示该聊天'),'close',id]]);
+  pop(target,[[ 'pin',p.pin[id]?tr('取消置顶'):tr('置顶'),'pin',id],['mute',p.mute[id]?tr('允许消息提醒'):tr('消息免打扰'),'mute',id],['chatGroup',tr('会话分组'),'folder',id],
+    unread(c)&&['aiUnread',tr('未读摘要'),'ai',id],unread(c)&&['jumpUnread',tr('跳到首条未读'),'down',id],unread(c)&&['read',tr('标为已读'),'tick',id],'-',['hide',tr('不显示该聊天'),'close',id]]);
 }
 async function copyText(text){
   if(native)host('copy',{text});

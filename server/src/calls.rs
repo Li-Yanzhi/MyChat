@@ -134,7 +134,10 @@ impl App {
             if self.calls.pairs.contains_key(id) {
                 return Err(err(400, "通话编号已使用"));
             }
-            if !self.callable(uid) || !self.callable(to) {
+            if !privacy::show_presence(&self.db, uid, to)
+                || !self.callable(uid)
+                || !self.callable(to)
+            {
                 return Err(err(400, "当前设备或对方暂时无法接听通话"));
             }
             if self

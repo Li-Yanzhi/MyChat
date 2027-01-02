@@ -2,6 +2,15 @@ use super::*;
 use std::sync::LazyLock;
 mod tasks;
 
+pub(crate) fn disappearing(m: &Value) -> bool {
+    m["burnAfterRead"].is_i64() || m["destroyAfter"].is_i64()
+}
+
+pub(crate) fn tombstone(m: &Value) -> Value {
+    json!({"id":m["id"],"from":m["from"],"at":m["at"],
+        "kind":"text","text":"","revoked":true,"expired":true})
+}
+
 pub(crate) fn bad(message: &str) -> ApiError {
     err(400, message)
 }
@@ -58,7 +67,14 @@ impl App {
         }
         let changed = !updates.is_empty();
         for (i, r) in updates {
+            let previous = self.db["chats"][i]["receipts"][uid]["read"]
+                .as_u64()
+                .unwrap_or(0);
+            let read = r["read"].as_u64().unwrap();
             self.db["chats"][i]["receipts"][uid] = r;
+            if read > previous {
+                self.start_burns(i, previous as usize, read as usize, now());
+            }
         }
         Ok(changed)
     }
@@ -83,7 +99,8 @@ impl App {
                     && avatar
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-                    && !files::readable(&self.db, uid, avatar).is_some_and(|f| f["kind"] == "image")
+                    && !files::shareable(&self.db, uid, avatar)
+                        .is_some_and(|f| f["kind"] == "image")
                 {
                     return Err(bad("头像无效"));
                 }
@@ -105,53 +122,6 @@ impl App {
             "readPrivacy" => {
                 self.db["readPrivate"][uid] =
                     json!(p["enabled"].as_bool().ok_or_else(|| bad("缺少设置"))?);
-            }
-            "post" => {
-                let ids = arr(&p["files"]);
-                if ids.len() > 9 || ids.is_empty() && text.trim().is_empty() {
-                    return Err(bad("请填写内容或选择至多 9 张图片"));
-                }
-                if !ids.iter().all(|v| {
-                    files::readable(&self.db, uid, v.as_str().unwrap())
-                        .is_some_and(|f| f["kind"] == "image")
-                }) {
-                    return Err(bad("图片不存在或没有权限"));
-                }
-                let id = format!("p_{}", key());
-                self.db["posts"].as_array_mut().unwrap().push(json!({"id":id,"from":uid,"at":now(),"text":text,"files":ids,"likes":[],"comments":[]}));
-                return Ok(json!({"id":id}));
-            }
-            "like" | "comment" | "removePost" => {
-                let posts = self.db["posts"].as_array_mut().unwrap();
-                let i = posts
-                    .iter()
-                    .position(|post| post["id"] == id)
-                    .ok_or_else(|| bad("动态已删除或不存在"))?;
-                match action {
-                    "like" => {
-                        let likes = posts[i]["likes"].as_array_mut().unwrap();
-                        if let Some(j) = likes.iter().position(|v| v == uid) {
-                            likes.remove(j);
-                        } else {
-                            likes.push(json!(uid));
-                        }
-                    }
-                    "comment" => {
-                        if text.trim().is_empty() {
-                            return Err(bad("评论不能为空"));
-                        }
-                        posts[i]["comments"]
-                            .as_array_mut()
-                            .unwrap()
-                            .push(json!({"from":uid,"at":now(),"text":text}));
-                    }
-                    _ => {
-                        if posts[i]["from"] != uid {
-                            return Err(bad("只能删除自己发布的动态"));
-                        }
-                        posts.remove(i);
-                    }
-                }
             }
             "send" => return self.send_message(uid, p),
             "forwardBatch" => return self.forward(uid, p),
@@ -207,7 +177,11 @@ impl App {
         let c = &self.db["chats"][i];
         let j = message_index(c, s(p, "id")).ok_or_else(denied)?;
         let original = &c["messages"][j];
-        if original["from"] != uid || original["kind"] != "text" || !original["poll"].is_null() {
+        if original["from"] != uid
+            || original["kind"] != "text"
+            || !original["poll"].is_null()
+            || disappearing(original)
+        {
             return Err(denied());
         }
         let text = s(p, "text");
@@ -262,8 +236,24 @@ impl App {
         let cid = s(p, "chat");
         let i = chat(&self.db, uid, cid).ok_or_else(|| bad("会话不存在或没有权限"))?;
         let c = &self.db["chats"][i];
+        if archived(c, &self.db) {
+            return Err(bad("对方已注销，无法发送新消息"));
+        }
         let token = s(p, "id");
         let kind = s(p, "kind");
+        let timed = p.get("destroyafter").or_else(|| p.get("burnafterread"));
+        if let Some(seconds) = timed
+            && (!matches!(seconds.as_i64(), Some(10..=31_536_000))
+                || p.get("destroyafter").is_some() && p.get("burnafterread").is_some()
+                || !matches!(kind, "" | "text")
+                || !s(p, "file").is_empty()
+                || !s(p, "reply").is_empty()
+                || arr(&c["members"]).len() < 2)
+        {
+            return Err(bad(
+                "限时消息仅支持单聊或群聊普通文字，时间为 10 秒至 365 天",
+            ));
+        }
         let id = if token.is_empty() {
             format!("m_{}", key())
         } else {
@@ -277,6 +267,8 @@ impl App {
                     && (s(original, "text") != s(p, "text")
                         || ["file", "reply"].iter().any(|k| s(m, k) != s(p, k))
                         || arr(&m["alsoReply"]) != arr(&p["alsoreply"])
+                        || m["destroyAfter"] != p["destroyafter"]
+                        || m["burnAfterRead"] != p["burnafterread"]
                         || !kind.is_empty() && m["kind"] != kind)
                 {
                     return Err(bad("请求编号已使用"));
@@ -300,7 +292,10 @@ impl App {
                 || arr(&c["messages"])
                     .iter()
                     .filter(|m| {
-                        m["revoked"] != true && m["kind"] != "sealed" && ids.contains(s(m, "id"))
+                        m["revoked"] != true
+                            && m["kind"] != "sealed"
+                            && !disappearing(m)
+                            && ids.contains(s(m, "id"))
                     })
                     .count()
                     != ids.len()
@@ -349,7 +344,7 @@ impl App {
             }
         } else {
             let f =
-                files::readable(&self.db, uid, file).ok_or_else(|| bad("文件不存在或没有权限"))?;
+                files::shareable(&self.db, uid, file).ok_or_else(|| bad("文件不存在或没有权限"))?;
             let kind = if kind.is_empty() { s(f, "kind") } else { kind };
             if kind != "file" && f["kind"] != kind && !(kind == "voice" && f["kind"] == "video") {
                 return Err(bad("附件类型不匹配"));
@@ -358,6 +353,18 @@ impl App {
             m["file"] = json!(file);
             m["name"] = f["name"].clone();
             m["size"] = f["size"].clone();
+        }
+        if timed.is_some() {
+            m["recipients"] = arr(&c["members"])
+                .iter()
+                .filter(|id| *id != uid)
+                .cloned()
+                .collect();
+            if p["burnafterread"].is_i64() {
+                m["burnAfterRead"] = p["burnafterread"].clone();
+            } else {
+                m["destroyAfter"] = p["destroyafter"].clone();
+            }
         }
         self.set_expiry(uid, cid, &mut m);
         self.db["chats"][i]["messages"]
@@ -381,6 +388,7 @@ impl App {
         for m in arr(&self.db["chats"][src]["messages"]) {
             if ids.contains(&m["id"])
                 && m["revoked"] != true
+                && !disappearing(m)
                 && m["poll"].is_null()
                 && matches!(s(m, "kind"), "text" | "image" | "video" | "file" | "voice")
             {

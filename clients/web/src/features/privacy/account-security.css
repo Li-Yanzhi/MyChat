@@ -1,0 +1,5 @@
+#emailRecovery{display:block;margin-top:8px}
+#loginAlert{position:fixed;z-index:9;bottom:16%;right:16px;max-width:min(350px,90vw);padding:12px 16px;background:var(--paper);color:var(--ink);border:1px solid var(--active);border-radius:12px;box-shadow:0 4px 24px #0002;text-align:left}
+#lockSeconds{padding:7px;border-radius:7px;background:var(--control);color:var(--ink)}
+html.accountLocked body{display:none!important}
+html.accountLocked::before{content:attr(data-locked);display:grid;height:100dvh;place-items:center;padding-inline:18px;background:var(--paper);color:var(--ink)}

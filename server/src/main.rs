@@ -1,11 +1,14 @@
 mod accounts;
 mod admin;
+mod ai;
 mod calls;
 mod files;
 mod http;
 mod messaging;
 mod points;
+mod privacy;
 mod push;
+mod sfu;
 mod social;
 mod storage;
 mod sync;
@@ -101,6 +104,14 @@ fn friends(db: &Value, uid: &str, peer: &str) -> bool {
     uid == peer || arr(&db["cloud"]["Contacts"][uid]).iter().any(|v| v == peer)
 }
 
+fn archived(c: &Value, db: &Value) -> bool {
+    s(c, "leader").is_empty()
+        && arr(&c["members"]).iter().any(|id| {
+            user(db, id.as_str().unwrap())
+                .is_some_and(|index| db["users"][index]["deleted"] == true)
+        })
+}
+
 fn make_chat(db: &mut Value, members: Vec<String>, name: &str) -> String {
     let group = members.len() > 2;
     if !group
@@ -131,9 +142,11 @@ struct App {
     changed: tokio::sync::watch::Sender<i64>,
     last_seen: HashMap<String, i64>,
     limits: HashMap<String, (i64, usize)>,
+    mailer: Option<accounts::Mailer>,
     next_expiry: i64,
     next_message_expiry: i64,
     calls: calls::Calls,
+    sfu: sfu::Meetings,
     ops: admin::Operations,
 }
 
@@ -279,15 +292,21 @@ async fn run() -> anyhow::Result<()> {
         changed: tokio::sync::watch::channel(version).0,
         last_seen: HashMap::new(),
         limits: HashMap::new(),
+        mailer: accounts::Mailer::from_env()?,
         next_expiry: 0,
         next_message_expiry: 0,
         calls: Default::default(),
+        sfu: sfu::Meetings::from_env(dev)?,
         ops,
     }));
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     push::start(app.clone())?;
     {
         let mut a = app.lock().unwrap();
+        a.cleanup_accounts(now())
+            .map_err(|error| anyhow::anyhow!(error.1))?;
+        a.publish_posts(now())
+            .map_err(|error| anyhow::anyhow!(error.1))?;
         a.run_message_tasks(now())
             .map_err(|error| anyhow::anyhow!(error.1))?;
         a.sample_resources();

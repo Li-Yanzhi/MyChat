@@ -46,6 +46,7 @@ function save(wait=170){
   return lastSave;
 }
 function setup(state){
+  if(state.deleteAfter)return showDeletion(state.deleteAfter);
   // Invitations and the notification worker identify chat windows by their root path.
   if(location.pathname==='/login')history.replaceState(null,'','/'+location.hash);
   db=state;
@@ -59,10 +60,12 @@ function setup(state){
   $('#start').hidden=true;$('#app').hidden=false;
   mergeRead();markSeen();
   render(true);save();startSync();
+  scheduleDestruction();
   syncTaskAlerts();
   window.handleSignals?.(state.signals||[],true);
   poll();
   openInvite();
+  window.openMeetingInvite?.();
 }
 function applyTheme(){
   document.documentElement.dataset.theme=p.theme;
@@ -85,6 +88,7 @@ const messages=c=>c.messages.filter(m=>m.at>(p.clear[c.id]||0)&&!p.del[m.id]);
 const last=c=>messages(c).at(-1);
 function preview(m){
   if(!m)return '';
+  if(disappearing(m))return tr('[限时消息]');
   if(m.expired)return tr('消息已过期');
   if(m.revoked)return tr('撤回了一条消息');
   if(m.bundle)return tr('[聊天记录] {0} 条消息',m.bundle.length);
@@ -110,6 +114,7 @@ function markSeen(){
   if(p.seen[c.id]!==at){p.seen[c.id]=at;save()}
 }
 function applyUpdate(state){
+  if(state.deleteAfter){location.reload();return}
   if(state.me&&state.me!==db.me){location.reload();return}
   if(!state.me)return;
   if(state.epoch!==db.epoch){location.reload();return}
@@ -122,6 +127,7 @@ function applyUpdate(state){
     c.messages=[...merged.values()];
   }
   const prev=db;db=state;rebasePrefs(state);mergeRead();scheduleAck();
+  scheduleDestruction();
   if(typeof activeCall!=='undefined'&&activeCall&&user(activeCall.peer).blocked)activeCall.finish(tr('已限制对方访问'));
   window.handleSignals?.(state.signals||[]);
   for(const c of db.chats){
@@ -312,12 +318,14 @@ function renderChat(force){
   const signature=[c.id,c.messages.length,c.messages.at(-1)?.id];
   const prev=renderChat.previous;
   renderChat.previous=signature;
-  $('#editor').hidden=false;
+  $('#editor').hidden=!isGroup(c)&&others(c).some(id=>user(id).deleted);
   $('#heading').innerHTML=`<span class="label">${e(chatName(c))}${isGroup(c)?' ('+c.members.length+')':''}</span>${!isSelfChat(c)&&!isGroup(c)&&user(others(c)[0]).online?`<i class="online" title="${tr('在线')}"></i>`:''}${p.mute[c.id]?icon('mute',17):''}`;
   $('#headtools').innerHTML=(!small()?btn('popChat','window',tr('独立聊天窗口')):'')+(isGroup(c)?btn('meeting','callVideo',tr('群会议'),'',22):'')+btn('secureCompose','lock',tr('加密发送'),'',21)+btn('details','more',tr('聊天信息'),'',24);
   const calls=!isSelfChat(c)&&!isGroup(c)&&window.supportsCalls?.()&&user(others(c)[0]).callable;
   $('#toolbar').innerHTML=btn('emoji','smile',tr('表情'),'',22)+btn('files','folder',tr('发送文件'),'',22)+btn('images','image',tr('发送图片或视频'),'',22)+(platform||navigator.mediaDevices?.getDisplayMedia?btn('capture','cut',tr('截图'),'',21):'')+(!isSelfChat(c)?btn('redPacket','redPacket',tr('发红包'),'',22)+(isGroup(c)?'':btn('payment','payment',tr('转账与收款'),'',22)):'')+(isGroup(c)?btn('mention','mention',tr('提及群成员'),'',21)+btn('createPoll','poll',tr('发起群投票'),'',21):'')+btn('history','history',tr('查找聊天记录'),'',21)+'<div class="space"></div>'+(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?btn('record','mic',tr('语音消息'),'',21):'')+(calls?btn('audioCall','callAudio',tr('语音通话'),'',21)+btn('videoCall','callVideo',tr('视频通话'),'',22):'');
   $('#toolbar [data-do=history]').insertAdjacentHTML('afterend',btn('schedule','clock',tr('定时发送'))+btn('batch','tick',tr('选择消息')));
+  if(c.members.length>1)$('#toolbar [data-do=schedule]').insertAdjacentHTML('afterend',btn('disappearing','hourglass',tr('限时消息')));
+  $('#toolbar [data-do=emoji]').insertAdjacentHTML('afterend',btn('ai','ai',tr('AI 助手'),'',21));
   $('#keyTip').textContent=p.sendKey==='cmd'?tr('⌘ / Ctrl + Enter 发送'):'';
   $('#send').disabled=!$compose.value.trim()||sending;
   if(change){

@@ -43,6 +43,15 @@ pub async fn presence(app: Shared) {
             a.bump();
         }
         a.expire_calls();
+        if let Err(error) = a.expire_email_challenges(time) {
+            eprintln!("邮箱验证码清理失败：{}", error.1);
+        }
+        if let Err(error) = a.cleanup_accounts(time) {
+            eprintln!("账号清理失败，将在下次检查时重试：{}", error.1);
+        }
+        if let Err(error) = a.publish_posts(time) {
+            eprintln!("定时动态写入失败，将在下次检查时重试：{}", error.1);
+        }
         if let Err(error) = a.run_message_tasks(time) {
             eprintln!("定时任务写入失败，将在下次检查时重试：{}", error.1);
         }
@@ -76,8 +85,17 @@ pub async fn poll(
     if a.in_maintenance(uid) {
         return Err(err(503, "服务器维护中，请稍后重试"));
     }
+    if a.authenticated(uid, session)
+        && let Some(due) = a.db["deleteAfter"][uid].as_i64()
+    {
+        return Ok(axum::Json(json!({"deleteAfter":due})).into_response());
+    }
     if !a.valid_session(uid, session) {
         return Err(err(401, "登录已失效，请重新登录"));
+    }
+    let time = now();
+    if time >= a.next_message_expiry {
+        a.run_message_tasks(time)?;
     }
     if wait.is_some() && since == a.version {
         return Ok(axum::Json(json!({"version":since})).into_response());
@@ -169,6 +187,13 @@ impl App {
                     })
                     .cloned()
                     .map(|mut m| {
+                        if messaging::disappearing(&m) {
+                            if m["from"] != uid && !arr(&m["recipients"]).iter().any(|id| id == uid)
+                            {
+                                return messaging::tombstone(&m);
+                            }
+                            m.as_object_mut().unwrap().remove("recipients");
+                        }
                         storage::compact_message(&mut m);
                         m
                     })
@@ -187,20 +212,32 @@ impl App {
             if !visible.contains(id) && !friends(&self.db, uid, id) {
                 continue;
             }
-            let online = self.last_seen.contains_key(id);
+            let online =
+                self.last_seen.contains_key(id) && privacy::show_presence(&self.db, uid, id);
             let mut profile = json!({"id":id,"name":s(u,"name"),"handle":s(u,"handle"),"avatar":s(u,"avatar"),"bio":s(u,"bio"),"region":s(u,"region"),"gender":s(u,"gender"),"online":online,"callable":online && self.callable(id)});
             if uid == "owner" && u["blocked"] == true {
                 profile["blocked"] = json!(true);
             }
+            if u["deleted"] == true {
+                profile["deleted"] = json!(true);
+            }
             users.push(profile);
         }
-        let posts: Vec<_> = arr(&self.db["posts"])
-            .iter()
-            .filter(|p| friends(&self.db, uid, s(p, "from")))
-            .collect();
+        let (posts, scheduled) = social::visible_posts(&self.db, uid);
         let mut state = json!({"epoch":self.epoch,"readPrivate":self.db["readPrivate"][uid]==true,"wallet":wallet,"version":self.version,
-            "me":uid,"users":users,"posts":posts,"prefsTag":digest(&prefs),"signals":self.signals_for(uid),"requests":requests});
+            "me":uid,"users":users,"prefsTag":digest(&prefs),"signals":self.signals_for(uid),"requests":requests});
+        state["posts"] = Value::Array(posts);
+        state["scheduledPosts"] = Value::Array(scheduled);
         state["chats"] = Value::Array(chats);
+        let security = &self.db["security"][uid];
+        if security["alert"].is_string() {
+            state["loginAlert"] = security["alert"].clone();
+        }
+        if security["lockSeconds"].as_i64().unwrap_or_default() > 0 {
+            state["lockSeconds"] = security["lockSeconds"].clone();
+        }
+        state["serverTime"] = json!(now());
+        state["privacy"] = self.db["privacy"][uid].clone();
         state["messageTasks"] = arr(&self.db["messageTasks"])
             .iter()
             .filter(|task| task["owner"] == uid)

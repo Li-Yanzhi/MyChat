@@ -3,6 +3,8 @@ use data_encoding::BASE32_NOPAD;
 use std::net::IpAddr;
 use subtle::ConstantTimeEq;
 use totp_rs::{Algorithm, TOTP};
+mod security;
+pub(crate) use security::Mailer;
 
 const AGE: i64 = 7 * 24 * 3600;
 
@@ -84,6 +86,10 @@ fn device_name(agent: &str) -> String {
 
 impl App {
     pub(crate) fn valid_session(&self, uid: &str, session: &str) -> bool {
+        self.db["deleteAfter"][uid].is_null() && self.authenticated(uid, session)
+    }
+
+    pub(crate) fn authenticated(&self, uid: &str, session: &str) -> bool {
         self.db["sessions"][session].as_str() == Some(uid)
             && self.db["cloud"]["Expires"][session]
                 .as_i64()
@@ -135,8 +141,8 @@ impl App {
             || !handle
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            || password.len() > 256
-            || password.chars().count() < 10
+            || action != "requestEmailReset"
+                && (password.len() > 256 || password.chars().count() < 10)
             || !valid(name, 40)
             || name.contains(['\r', '\n'])
         {
@@ -161,6 +167,10 @@ impl App {
             .map(|a| a.to_string());
         let ip = forwarded.as_deref().unwrap_or(ip);
         state.limit(&format!("ip:{ip}"), 30, 600)?;
+        if action == "requestEmailReset" {
+            state.request_email_reset(&handle, s(p, "email"), ip)?;
+            return Ok((json!({"ok":true}), None));
+        }
         state.limit(&format!("user:{handle}"), 12, 600)?;
         if action == "register" {
             state.limit(&format!("reg:{ip}"), 10, 3600)?;
@@ -186,11 +196,27 @@ impl App {
         let logins = &state.db["cloud"]["Logins"];
         let login = &logins[&handle];
         let active = exists
-            && user(&state.db, &uid).is_some_and(|i| state.db["users"][i]["blocked"] != true);
+            && s(login, "UID") == uid
+            && s(login, "Salt") == salt
+            && user(&state.db, &uid).is_some_and(|i| {
+                let u = &state.db["users"][i];
+                u["blocked"] != true && u["deleted"] != true
+            })
+            && state.db["deleteAfter"][&uid]
+                .as_i64()
+                .is_none_or(|at| at > now());
         let seconds = now() / 1000;
         match action {
+            "emailReset" => {
+                if !active || state.mailer.is_none() || !state.db["deleteAfter"][&uid].is_null() {
+                    return Err(err(401, "账号、邮箱验证码或动态验证码无效"));
+                }
+                security::recover_by_email(&mut state.db["security"][&uid], p, seconds)?;
+                state.db["cloud"]["Logins"][&handle]["Hash"] = json!(hash);
+            }
             "reset" => {
                 if !active
+                    || !state.db["deleteAfter"][&uid].is_null()
                     || !state.db["security"]
                         .get_mut(&uid)
                         .is_some_and(|rec| consume(rec, s(p, "recovery")))
@@ -202,8 +228,18 @@ impl App {
                     });
                 }
                 state.db["cloud"]["Logins"][&handle]["Hash"] = json!(hash);
-                let public = s(&state.db["security"][&uid], "public").to_owned();
-                state.db["security"][&uid] = json!({"public": public});
+                let rec = &mut state.db["security"][&uid];
+                for k in [
+                    "otp",
+                    "last",
+                    "codes",
+                    "pending",
+                    "until",
+                    "emailReset",
+                    "bindEmail",
+                ] {
+                    rec.as_object_mut().unwrap().remove(k);
+                }
             }
             "register" => {
                 let invitation = state.check_registration(s(p, "invitecode"))?;
@@ -250,7 +286,7 @@ impl App {
             .filter(|(_, v)| v.as_i64().unwrap_or_default() <= seconds)
             .map(|(k, _)| k.clone())
             .collect();
-        if action == "reset" {
+        if matches!(action, "reset" | "emailReset") {
             expired.extend(
                 state.db["sessions"]
                     .as_object()
@@ -271,7 +307,10 @@ impl App {
             .unwrap_or_default();
         state.db["sessions"][&id] = json!(uid);
         state.db["cloud"]["Expires"][&id] = json!(seconds + AGE);
-        state.db["devices"][&id] = json!({"name":device_name(agent),"created":seconds*1000});
+        let device = device_name(agent);
+        state.db["devices"][&id] = json!({"name":device,"created":seconds*1000});
+        state.touch_session(&uid, &id);
+        state.record_login(&uid, action, &device, ip);
         state.save()?;
         Ok((
             json!({"ok":true}),
@@ -337,6 +376,32 @@ impl App {
         json!({"keys":keys,"otp":!s(&security[uid],"otp").is_empty(),"codes":arr(&security[uid]["codes"]).len()})
     }
 
+    pub(crate) fn reauthenticate(&mut self, uid: &str, p: &Value) -> ApiResult<()> {
+        self.limit(&format!("security:{uid}"), 12, 600)?;
+        let i = user(&self.db, uid).ok_or_else(|| err(401, "登录已失效，请重新登录"))?;
+        let profile = &self.db["users"][i];
+        let login = &self.db["cloud"]["Logins"][s(profile, "handle")];
+        let password = s(p, "password");
+        if profile["blocked"] == true
+            || profile["deleted"] == true
+            || p.get("actor").is_some_and(|actor| actor != uid)
+            || s(login, "UID") != uid
+            || password.is_empty()
+            || password.len() > 256
+            || !equal(&password_hash(password, s(login, "Salt")), s(login, "Hash"))
+        {
+            return Err(err(400, "请核对当前密码"));
+        }
+        if !s(&self.db["security"][uid], "otp").is_empty() {
+            if !verify(&mut self.db["security"][uid], s(p, "code"), now() / 1000) {
+                return Err(err(400, "需要新的动态验证码"));
+            }
+            // Read-only operations (e.g. export) must also persist the consumed step.
+            self.save()?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn account(
         &mut self,
         action: &str,
@@ -350,24 +415,16 @@ impl App {
             "registerKey" | "securitySetup" | "setOTP" | "recoveryCodes" | "disableOTP" => {}
             _ => return Err(err(404, "未知操作")),
         }
+        if uid != s(p, "actor") {
+            return Err(err(403, "账号已改变"));
+        }
+        self.reauthenticate(uid, p)?;
         let i = user(&self.db, uid).ok_or_else(|| err(401, "登录已失效，请重新登录"))?;
         let handle = s(&self.db["users"][i], "handle");
-        let login = &self.db["cloud"]["Logins"][handle];
-        let password = s(p, "password");
-        if uid != s(p, "actor")
-            || s(login, "UID") != uid
-            || password.len() > 256
-            || !equal(&password_hash(password, s(login, "Salt")), s(login, "Hash"))
-        {
-            return Err(err(400, "请核对当前密码"));
-        }
         let mut rec = self.db["security"][uid].clone();
         let code = s(p, "code");
         let seconds = now() / 1000;
         let enabled = !s(&rec, "otp").is_empty();
-        if enabled && !verify(&mut rec, code, seconds) {
-            return Err(err(400, "需要新的动态验证码"));
-        }
         let mut result = json!({});
         match action {
             "registerKey" => {
@@ -414,6 +471,10 @@ impl App {
                 rec["last"] = json!(0);
             }
             _ => unreachable!(),
+        }
+        if matches!(action, "setOTP" | "disableOTP") {
+            rec["bindEmail"] = Value::Null;
+            rec["emailReset"] = Value::Null;
         }
         self.db["security"][uid] = rec;
         Ok(result)

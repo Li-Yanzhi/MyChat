@@ -32,10 +32,10 @@ pub async fn handle(
 ) -> Response {
     let start = std::time::Instant::now();
     let path = req.uri().path().to_owned();
-    let (dev, host) = {
+    let (dev, host, media) = {
         let mut a = app.lock().unwrap();
         a.ops.begin();
-        (a.dev, a.host.clone())
+        (a.dev, a.host.clone(), a.sfu.origins())
     };
     let mut observation = Observation {
         app: &app,
@@ -50,7 +50,7 @@ pub async fn handle(
     let h = response.headers_mut();
     let scheme = if dev { "ws" } else { "wss" };
     let policy = format!(
-        "default-src 'none'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data: {scheme}://{host}; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data: {scheme}://{host}{media}; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     h.entry(header::CONTENT_SECURITY_POLICY)
         .or_insert_with(|| policy.parse().unwrap());
@@ -96,7 +96,8 @@ async fn route(
     if !h
         .get(header::HOST)
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(host.as_bytes()))
-        || (h.contains_key(header::ORIGIN) || matches!(path, "/api/meeting" | "/api/relay"))
+        || (h.contains_key(header::ORIGIN)
+            || matches!(path, "/api/meeting" | "/api/relay" | "/api/sfu"))
             && !h
                 .get(header::ORIGIN)
                 .is_some_and(|v| v.as_bytes() == origin.as_bytes())
@@ -142,7 +143,12 @@ async fn route(
         return serve(req, path).await;
     };
     if action == "site" && get {
-        return Ok(Json(app.lock().unwrap().site()).into_response());
+        let a = app.lock().unwrap();
+        let mut site = a.site();
+        if a.mailer.is_some() {
+            site["emailRecovery"] = json!(true);
+        }
+        return Ok(Json(site).into_response());
     }
     if action == "version" && get {
         return Ok(Json(
@@ -150,7 +156,10 @@ async fn route(
         )
         .into_response());
     }
-    if matches!(action, "register" | "login" | "reset" | "logout") {
+    if matches!(
+        action,
+        "register" | "login" | "reset" | "logout" | "requestEmailReset" | "emailReset"
+    ) {
         if !post {
             return Err(err(405, "仅支持 POST"));
         }
@@ -184,9 +193,23 @@ async fn route(
     let uid = {
         let mut a = app.lock().unwrap();
         let uid = s(&a.db["sessions"], &session).to_owned();
-        let valid = cookie.is_some_and(|t| t.len() == 32) && a.valid_session(&uid, &session);
+        let valid = cookie.is_some_and(|t| t.len() == 32) && a.authenticated(&uid, &session);
         if action == "session" {
-            return Ok(Json(json!({"loggedIn":valid})).into_response());
+            let mut status = json!({"loggedIn":valid});
+            if valid
+                && a.db["security"][&uid]["lockSeconds"]
+                    .as_i64()
+                    .unwrap_or_default()
+                    > 0
+            {
+                status["remaining"] = json!(
+                    a.db["cloud"]["Expires"][&session]
+                        .as_i64()
+                        .unwrap_or_default()
+                        - now() / 1000
+                );
+            }
+            return Ok(Json(status).into_response());
         }
         if a.in_maintenance(&uid) {
             return Err(err(503, "服务器维护中，请稍后重试"));
@@ -194,15 +217,26 @@ async fn route(
         if !valid {
             return Err(err(401, "登录已失效，请重新登录"));
         }
+        if let Some(due) = a.db["deleteAfter"][&uid].as_i64() {
+            if action == "state" && get {
+                return Ok(Json(json!({"deleteAfter":due})).into_response());
+            }
+            if action != "cancelDeletion" || !post {
+                return Err(err(403, "账号正在注销冷静期"));
+            }
+        }
         if post {
             a.limit(&format!("write:{session}"), 200, 60)?;
         }
-        if a.last_seen.insert(uid.clone(), now()).is_none() {
+        if action != "cancelDeletion" && a.last_seen.insert(uid.clone(), now()).is_none() {
             a.bump();
         }
         uid
     };
-    if get && matches!(action, "state" | "relay" | "meeting") {
+    if get && action == "ai" {
+        return Ok(Json(ai::status(&app.lock().unwrap())).into_response());
+    }
+    if get && matches!(action, "state" | "relay" | "meeting" | "sfu") {
         let Query(query) = Query::<HashMap<String, String>>::try_from_uri(req.uri())
             .map_err(|_| err(400, "请求参数有误"))?;
         if action == "state" {
@@ -212,6 +246,9 @@ async fn route(
         let ws = WebSocketUpgrade::from_request_parts(&mut parts, &())
             .await
             .map_err(|_| err(400, "需要 WebSocket 连接"))?;
+        if action == "sfu" {
+            return sfu::websocket(app, uid, session, ws);
+        }
         return calls::websocket(app, uid, session, action, query, ws).await;
     }
     if (get || req.method() == Method::HEAD)
@@ -266,11 +303,17 @@ async fn route(
     if action == "fileBatch" {
         return files::batch(app, uid, session, p).await;
     }
+    if action == "ai" {
+        return ai::run(app, uid, session, p).await;
+    }
     let action = action.to_owned();
     let result = tokio::task::spawn_blocking(move || {
         let mut a = app.lock().unwrap();
         if a.in_maintenance(&uid) {
             return Err(err(503, "服务器维护中，请稍后重试"));
+        }
+        if action == "cancelDeletion" && a.authenticated(&uid, &session) {
+            return a.cancel_deletion(&uid, &p);
         }
         if !a.valid_session(&uid, &session) {
             return Err(err(401, "登录已失效，请重新登录"));
@@ -312,7 +355,7 @@ fn params(bytes: &[u8]) -> ApiResult<Value> {
         let ok = match k.as_str() {
             "handle" | "password" | "code" | "recovery" | "actor" | "id" | "avatar" | "bio"
             | "region" | "gender" | "chat" | "text" | "kind" | "reply" | "file" | "to" | "call"
-            | "type" | "invitecode" => v.is_string(),
+            | "type" | "invitecode" | "email" | "emailcode" | "newpassword" => v.is_string(),
             "name" => v.is_null() || v.is_string(),
             "enabled" => v.is_null() || v.is_boolean(),
             "merge" => v.is_boolean(),
@@ -320,9 +363,8 @@ fn params(bytes: &[u8]) -> ApiResult<Value> {
             "amount" | "count" | "seconds" | "revision" => {
                 v.as_i64().is_some_and(|n| i32::try_from(n).is_ok())
             }
-            "members" | "add" | "files" | "audience" | "options" | "ids" | "alsoreply" => {
-                v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
-            }
+            "members" | "add" | "files" | "audience" | "options" | "ids" | "alsoreply"
+            | "topics" => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
             "acks" => v.as_array().is_some_and(|a| {
                 a.iter().all(|r| {
                     r.is_object()
@@ -352,15 +394,15 @@ impl App {
                 .iter()
                 .chain(arr(&p["add"]))
                 .all(|v| friends(&self.db, uid, v.as_str().unwrap())),
-            "like" | "comment" | "removePost" => arr(&self.db["posts"])
-                .iter()
-                .any(|post| post["id"] == p["id"] && friends(&self.db, uid, s(post, "from"))),
             _ => true,
         };
         if !allowed {
             return Err(err(403, "仅限好友或会话成员使用"));
         }
         match action {
+            "exportData" | "deleteAccount" | "privacy" => {
+                return self.privacy(action, uid, session, p);
+            }
             "fileCleanup" => return self.cleanup_files(uid, p),
             "ack" => {
                 if self.ack(uid, p)? {
@@ -372,11 +414,12 @@ impl App {
             "security" | "devices" | "signoutDevice" => {
                 return self.account(action, uid, session, p);
             }
+            "accountSecurity" | "reauthenticate" | "bindEmail" | "verifyEmail" | "unbindEmail"
+            | "changePassword" | "ackLoginAlert" | "autoLock" | "activity" => {
+                return self.account_security(action, uid, session, p);
+            }
             "pushConfig" | "subscribe" | "unsubscribe" => {
                 return self.push(action, uid, session, p);
-            }
-            "securitySetup" | "recoveryCodes" | "setOTP" | "registerKey" | "disableOTP" => {
-                self.limit(&format!("security:{uid}"), 12, 600)?
             }
             _ => (),
         }
@@ -392,6 +435,11 @@ impl App {
             },
         );
         let index = chat(&self.db, uid, id);
+        if matches!(action, "forwardBatch" | "schedule" | "points" | "edit")
+            && index.is_some_and(|i| archived(&self.db["chats"][i], &self.db))
+        {
+            return Err(err(400, "对方已注销，无法发送新消息"));
+        }
         let len = |a: &App, i: usize| arr(&a.db["chats"][i]["messages"]).len();
         let before = index.map_or(0, |i| len(self, i));
         let result = match action {
@@ -400,10 +448,12 @@ impl App {
             }
             "points" | "settle" => self.points(action, uid, p),
             "friend" | "answerFriend" | "groupCode" | "joinCode" | "previewCode" | "group"
-            | "chat" | "edit" | "poll" | "vote" | "closePoll" => self.social(action, uid, p),
-            "profile" | "react" | "forwardBatch" | "readPrivacy" | "send" | "revoke" | "post"
-            | "like" | "comment" | "removePost" | "editMessage" | "meme" | "schedule"
-            | "remind" | "cancelTask" | "retention" => self.messaging(action, uid, p),
+            | "chat" | "edit" | "poll" | "vote" | "closePoll" | "post" | "like" | "comment"
+            | "removePost" | "favoritePost" | "cancelPost" => self.social(action, uid, p),
+            "profile" | "react" | "forwardBatch" | "readPrivacy" | "send" | "revoke"
+            | "editMessage" | "meme" | "schedule" | "remind" | "cancelTask" | "retention" => {
+                self.messaging(action, uid, p)
+            }
             _ => Err(err(400, "不支持此操作")),
         }?;
         self.save()?;

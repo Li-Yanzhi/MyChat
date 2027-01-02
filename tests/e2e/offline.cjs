@@ -97,6 +97,14 @@ async function main(){
   await a.evaluate(()=>api('react',{chat:current().id,id:current().messages[0].id,text:'👍'}));
   await b.waitForSelector('#body .reactions');
   assert.equal(await b.locator('.messageCheck[aria-checked=true]').count(),2);
+  await b.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:url});
+  await b.bringToFront();
+  const copy=async()=>{
+    await b.keyboard.press('Control+c');
+    return b.evaluate(async()=>(await navigator.clipboard.readText()).replaceAll('\r\n','\n'));
+  };
+  assert.equal(await copy(),'断网一\n断网二');
+  assert.equal(await rows.and(b.locator('.picked')).count(),2);
   await bar.locator('[data-do=quoteSelected]').click();
   assert.equal(await b.inputValue('#compose'),'多端同步草稿');
   await b.click('#send');
@@ -113,6 +121,7 @@ async function main(){
   await b.locator('.bubble').first().click();
   await rows.nth(2).locator('.messageCheck').click({modifiers:['Shift']});
   assert.equal(await b.locator('.picked').count(),3);
+  assert.equal(await copy(),'断网一\n断网二\n[文件] note.txt');
   await b.keyboard.press('Escape');
   assert.equal(await bar.isVisible(),false);
   await b.locator('.bubble').first().click();

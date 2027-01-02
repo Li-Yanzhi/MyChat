@@ -28,7 +28,7 @@ async function account(suffix,name,width){
 async function main(){
   if(!live){
     tmp=fs.mkdtempSync('build/offline-test-');
-    server=spawn('./build/cloud-local',['-cloud','-data',tmp],{env:{...process.env,PORT:port,MYCHAT_DOWNLOADS:'dist'},stdio:['ignore','pipe','inherit']});
+    server=spawn(process.env.MYCHAT_TEST_BINARY||'./build/cloud-local',['-cloud','-data',tmp],{env:{...process.env,PORT:port,MYCHAT_DOWNLOADS:'dist'},stdio:['ignore','pipe','inherit']});
     await once(server.stdout,'data');
   }
   browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,headless:true});
@@ -65,11 +65,13 @@ async function main(){
   assert(!(await (await b.request.get(url+'api/file/'+fileID)).body()).includes('private-test-'));
   console.log('PASS signed private messages, encrypted filename and attachment, server plaintext checks');
   await a.evaluate(()=>actionMap.backup());await a.fill('#backupPass','long separate backup password');
+  await a.fill('#confirmPass',a.pw);
   await a.check('#backupFiles');
   const dl=a.waitForEvent('download');await ok(a);const backup=await (await dl).path();
   const other=await browser.newPage();
   await post(other,'login',{handle:a.handle,password:a.pw});await other.goto(url);await other.waitForSelector('#app:not([hidden])');
   await other.evaluate(()=>actionMap.restore());await other.fill('#backupPass','long separate backup password');
+  await other.fill('#confirmPass',a.pw);
   await other.setInputFiles('#backupInput',backup);await ok(other);await other.waitForSelector('#modal details');
   await other.click('#modal [data-do=dismiss]');await other.locator('.sealed').first().click();
   await other.fill('#keyPass','private key test - 1234');await ok(other);
@@ -101,6 +103,31 @@ async function main(){
   await b.waitForFunction(()=>current().messages.at(-1)?.size===2500000);
   assert.deepEqual(offsets,['0','1048576','0','1048576','2097152']);
   console.log('PASS interrupted large attachment resume');
+  await a.evaluate(()=>settings());
+  await a.click('#modal [data-do=privacyCenter]');
+  await a.selectOption('#presence','hidden');
+  await a.selectOption('#strangers','silent');
+  await ok(a);
+  await b.waitForFunction(uid=>!user(uid).online,a.uid);
+  await a.click('#toolbar [data-do=disappearing]');
+  await a.fill('#disappearingText','test-vanishing-text');
+  await ok(a);
+  await b.waitForFunction(()=>current().messages.at(-1)?.burnAfterRead===10);
+  await b.waitForFunction(()=>current().messages.at(-1)?.expired);
+  assert.ok(!(await b.innerText('#body')).includes('test-vanishing-text'));
+  await c.evaluate(()=>actionMap.privacyCenter());
+  await c.click('#modal [data-do=exportData]');
+  await c.fill('#confirmPass',c.pw);
+  const exported=c.waitForEvent('download');await ok(c);
+  const data=JSON.parse(fs.readFileSync(await (await exported).path(),'utf8'));
+  assert.equal(data.profile.id,c.uid);
+  await c.evaluate(()=>actionMap.privacyCenter());
+  await c.click('#modal [data-do=deleteAccount]');
+  await c.fill('#confirmPass',c.pw);await ok(c);
+  await c.fill('#cancelPassword',c.pw);
+  await c.click('#cancelDeletion button');
+  await c.waitForSelector('#app:not([hidden])');
+  console.log('PASS privacy settings, disappearing text, export and cancellation');
   assert.deepEqual(errors.filter(r=>r[0]!==409),[]);
 }
 main().catch(async err=>{
