@@ -27,6 +27,8 @@ if [[ "$*" == --smoke ]]; then flags+=(-D SMOKE_TEST tests/desktop/macos/SmokeTe
 swiftc "${flags[@]}" -O -whole-module-optimization \
   build/ServerUrl.swift "$client/Updater.swift" "$client/Desktop.swift" "$client/Browser.swift" "$client/Menus.swift" -o "$macos/MyChat"
 plutil -lint "$client/Info.plist"
+plutil -lint "$client"/*.lproj/*.strings
+cp -R "$client"/*.lproj "$resources/"
 python3 scripts/update-sign.py mac
 cp build/update.der "$resources/"
 cp "$client/Info.plist" "$app/Contents/"
@@ -46,10 +48,10 @@ if [[ "$*" == --smoke ]]; then
 fi
 
 echo "Packaging installer and ZIP…"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$tmp/$name.zip"
+cp "$client/快速上手.txt" "$client/Quick Start.txt" "$image/"
+ditto -c -k --sequesterRsrc "$image" "$tmp/$name.zip"
 unzip -tq "$tmp/$name.zip"
 ln -s /Applications "$image/Applications"
-cp "$client/快速上手.txt" "$image/快速上手.txt"
 hdiutil create -quiet -fs HFS+ -format UDZO -volname MyChat -srcfolder "$image" "$tmp/$name.dmg"
 hdiutil verify -quiet "$tmp/$name.dmg"
 

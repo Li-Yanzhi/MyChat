@@ -12,13 +12,15 @@ const password=crypto.randomBytes(24).toString('hex');
 const errors=[];
 let server,browser,tmp,downloads='dist';
 async function page(width=1150){
- const p=await browser.newPage({viewport:{width,height:806}});
+ const p=await browser.newPage({locale:'zh-CN',viewport:{width,height:806}});
  p.setDefaultTimeout(testURL?60000:12000);
  if(testURL){
    p.on('response',r=>{const u=new URL(r.url());if(u.pathname.startsWith('/api/')&&!u.searchParams.has('since'))console.log(r.status(),u.pathname,Date.now())});
    p.on('requestfailed',r=>console.log('network',new URL(r.url()).pathname,r.failure()?.errorText));
  }p.on('pageerror',err=>errors.push(err.message));
- await p.goto(url,{timeout:75000});await p.waitForSelector('#signin');
+ await p.goto(url,{timeout:75000});
+ await p.locator('.hero a[href="/login"]').click();
+ await p.waitForSelector('#signin');
  await p.evaluate(async()=>{
    const coast=new Image();coast.src='/art/coast.svg';
    await Promise.all([...document.images,coast].map(i=>i.decode()));
@@ -43,8 +45,27 @@ async function main(){
  browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,headless:true});
  const a=await page();await a.screenshot({path:'build/cloud.png'});
  const mobile=await page(390);await mobile.click('#signup');await mobile.screenshot({path:'build/cloud-mobile.png'});
- const links=await a.locator('a[download]').evaluateAll(xs=>xs.map(x=>x.href));
+ const visitor=await browser.newPage({locale:'fr-FR',viewport:{width:390,height:806}});
+ visitor.on('pageerror',err=>errors.push(err.message));
+ await visitor.goto(url);
+ assert.equal(await visitor.locator('html').getAttribute('lang'),'zh-CN');
+ await visitor.selectOption('[data-language]','en');
+ await visitor.getByRole('link',{name:'Get the app'}).waitFor();
+ await visitor.locator('nav a[href="/deploy"]').click();
+ await visitor.getByRole('heading',{name:'Host your own MyChat server'}).waitFor();
+ assert.match(await visitor.locator('pre').first().innerText(),/bash scripts\/build-server.sh/);
+ await visitor.locator('nav a[href="/download"]').click();
+ await visitor.getByRole('link',{name:'Portable Windows ZIP'}).waitFor();
+ const links=await visitor.locator('a[download]').evaluateAll(xs=>xs.map(x=>x.href));
  assert.equal(links.length,5);
+ assert.deepEqual(links,await a.locator('a[download]').evaluateAll(xs=>xs.map(x=>x.href)));
+ await visitor.goto(url+'#friend=alice');
+ await visitor.waitForSelector('#signin');
+ assert.equal(await visitor.innerText('#signin'),'Sign in');
+ assert.equal(new URL(visitor.url()).hash,'#friend=alice');
+ await visitor.selectOption('[data-language]','');
+ await visitor.getByRole('button',{name:'注册',exact:true}).waitFor();
+ await visitor.close();
  for(const link of (process.env.SKIP_FILES?[]:links)){
    const res=await a.request.get(link,{timeout:60000});assert.equal(res.status(),200);
    const data=await res.body();const file=link.split('/').pop();
@@ -52,19 +73,36 @@ async function main(){
  }
  console.log(process.env.SKIP_FILES?'PASS landing page':'PASS download checksums and landing page');
  if(process.env.NO_REGISTER)return;
+ await a.goto(url+'#friend=alice');
  await enter(a,login+'a');
- const b=await page();await enter(b,login+'b');
+ await a.waitForSelector('#friendID');
+ assert.equal(await a.inputValue('#friendID'),'alice');
+ assert.equal(a.url(),url);
+ await a.goto(url);await a.waitForSelector('#app:not([hidden])');
+ const b=await browser.newPage({locale:'en-US'});
+ b.on('pageerror',err=>errors.push(err.message));
+ await b.goto(url+'login');
+ await b.getByRole('button',{name:'Sign up',exact:true}).waitFor();
+ await enter(b,login+'b');
+ assert.equal(await b.innerText('#send'),'Send');
  assert.equal(await b.locator('#list .row').count(),1);
  await a.click('[data-do=add]');await a.click('[data-do=addFriend]');await a.fill('#friendID',login+'b');await a.click('#modal [data-do=ok]');
  await b.click('[data-do=accept]');
  await a.locator('#list .row').filter({hasText:'b 测试'}).click();
  await b.locator('#heading').filter({hasText:'a 测试'}).waitFor();
- await a.fill('#compose','云端收发验证');await a.click('#send');
- await b.locator('#body .bubble').filter({hasText:'云端收发验证'}).waitFor();
+ await a.fill('#compose','设置');await a.click('#send');
+ await b.locator('#body .bubble').filter({hasText:'设置'}).waitFor();
+ await b.fill('#compose','Draft: 设置');
+ await b.click('[data-do=menu]');await b.click('[data-do=settings]');
+ await b.getByRole('heading',{name:'Settings'}).waitFor();
+ await b.selectOption('[data-language]','zh-CN');
+ await b.locator('#send').filter({hasText:'发送'}).waitFor();
+ await b.locator('#body .bubble').filter({hasText:'设置'}).waitFor();
+ assert.equal(await b.inputValue('#compose'),'Draft: 设置');
  await b.click('[data-do=menu]');await b.click('[data-do=logout]');await b.click('#modal [data-do=ok]');
  await b.waitForSelector('#signin');await enter(b,login+'b',false);
  await b.locator('#list .row').filter({hasText:'a 测试'}).click();
- await b.locator('#body .bubble').filter({hasText:'云端收发验证'}).waitFor();
+ await b.locator('#body .bubble').filter({hasText:'设置'}).waitFor();
  assert.deepEqual(errors,[]);console.log('PASS register, friend request, messaging, logout, login and history');
 }
 main().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{

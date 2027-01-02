@@ -518,7 +518,8 @@ pub(crate) async fn download(
                 .map_err(|_| err(429, "预览繁忙，请稍后重试"))?;
             let text = tokio::task::spawn_blocking(move || {
                 let _slot = slot;
-                office::preview(input, &name)
+                let language = query.get("lang").map_or("zh-CN", String::as_str);
+                office::preview(input, &name, language)
             })
             .await
             .map_err(internal)??;

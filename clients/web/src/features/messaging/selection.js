@@ -6,8 +6,8 @@ const selectable=()=>messages(current()).filter(m=>!m.revoked);
 const canForward=m=>!m.poll&&['text','image','file','video','voice'].includes(m.kind);
 
 $('.selectionActions').innerHTML=[
-  ['forwardSelected','forward','逐条转发'],['mergeSelected','chat','合并转发'],
-  ['quoteSelected','reply','引用回复'],['deleteSelected','trash','删除']
+  ['forwardSelected','forward',tr('逐条转发')],['mergeSelected','chat',tr('合并转发')],
+  ['quoteSelected','reply',tr('引用回复')],['deleteSelected','trash',tr('删除')]
 ].map(([action,shape,title])=>`<button data-do="${action}">${icon(shape,21)}<span>${title}</span></button>`).join('');
 
 function cancelSelection(){
@@ -39,11 +39,11 @@ function syncSelection(){
     if(row.classList.contains('picked')!==on)markPicked(row,on);
   }
   const n=items.length,forwardable=items.every(canForward),quotable=items.every(m=>m.kind!=='sealed');
-  $('#selectionCount').textContent=`已选 ${n} 条`;
-  $('#selectionHint').textContent=n>30?'转发或引用最多 30 条':!quotable?'加密消息不可转发或引用':
-    !forwardable?'所选消息含不可转发的内容':small()?'点按消息进行选择':'点击或拖框选择 · Shift 连选 · Esc 退出';
+  $('#selectionCount').textContent=tr('已选 {0} 条',n);
+  $('#selectionHint').textContent=n>30?tr('转发或引用最多 30 条'):!quotable?tr('加密消息不可转发或引用'):
+    !forwardable?tr('所选消息含不可转发的内容'):small()?tr('点按消息进行选择'):tr('点击或拖框选择 · Shift 连选 · Esc 退出');
   const forward=$('[data-do=forwardSelected]');
-  forward.querySelector('span').textContent=n===1?'单条转发':'逐条转发';
+  forward.querySelector('span').textContent=n===1?tr('单条转发'):tr('逐条转发');
   forward.disabled=$('[data-do=mergeSelected]').disabled=!n||n>30||!forwardable;
   $('[data-do=quoteSelected]').disabled=!n||n>30||!quotable;
   $('[data-do=deleteSelected]').disabled=!n;
@@ -75,26 +75,26 @@ actionMap.quoteSelected=()=>quoteMessages([...picked]);
 
 function forwardMessages(ids,merge){
   const chat=selected;
-  const mode=merge?'合并转发':ids.length===1?'单条转发':'逐条转发';
-  chooseTarget(`${mode} · ${ids.length} 条`,target=>{
-    const detail=merge?'将包含原发送者昵称、时间及附件。':ids.length===1?preview(findMessage(ids[0])).slice(0,160):'按聊天顺序分别发送。';
-    ask('转发给 '+chatName(target),`确认${mode} ${ids.length} 条消息？\n${detail}`,'发送',async()=>{
+  const mode=merge?tr('合并转发'):ids.length===1?tr('单条转发'):tr('逐条转发');
+  chooseTarget(tr('{0} · {1} 条',mode,ids.length),target=>{
+    const detail=merge?tr('将包含原发送者昵称、时间及附件。'):ids.length===1?preview(findMessage(ids[0])).slice(0,160):tr('按聊天顺序分别发送。');
+    ask(tr('转发给 {0}',chatName(target)),tr('确认{0} {1} 条消息？\n{2}',mode,ids.length,detail),tr('发送'),async()=>{
       const available=new Set(chat===selected?selectable().filter(canForward).map(m=>m.id):[]);
-      if(!ids.every(id=>available.has(id)))throw new Error('部分消息已不可用，请重新选择');
+      if(!ids.every(id=>available.has(id)))throw new Error(tr('部分消息已不可用，请重新选择'));
       await api('forwardBatch',{chat,id:target.id,ids,merge});
       cancelSelection();
-      toast(`已转发 ${ids.length} 条消息`);
+      toast(tr('已转发 {0} 条消息',ids.length));
       return refresh;
     });
   });
 }
 function deleteMessages(ids){
   const chat=selected;
-  ask(`删除 ${ids.length} 条消息`,'仅从自己账号的聊天记录中删除，不会撤回消息，也不会删除收藏或附件。','删除',()=>{
-    if(chat!==selected)throw new Error('会话已切换，请重新选择');
+  ask(tr('删除 {0} 条消息',ids.length),tr('仅从自己账号的聊天记录中删除，不会撤回消息，也不会删除收藏或附件。'),tr('删除'),()=>{
+    if(chat!==selected)throw new Error(tr('会话已切换，请重新选择'));
     const del={...p.del};
     for(const id of ids)del[id]=true;
-    if(new Blob([JSON.stringify({...p,del})]).size>512*1024)throw new Error('偏好空间不足，请先清理收藏或草稿');
+    if(new Blob([JSON.stringify({...p,del})]).size>512*1024)throw new Error(tr('偏好空间不足，请先清理收藏或草稿'));
     p.del=del;cancelSelection();render();return save(0);
   });
 }
@@ -106,12 +106,12 @@ function quoteMessages(ids){
 function renderQuote(){
   const byId=new Map(selectable().map(m=>[m.id,m]));
   const items=quoteIds.map(id=>byId.get(id)).filter(Boolean);
-  if(items.length!==quoteIds.length)toast('已移除不可用的引用');
+  if(items.length!==quoteIds.length)toast(tr('已移除不可用的引用'));
   if(!items.length)return clearQuote();
   quoteIds=items.map(m=>m.id);
-  const summary=items.map(m=>`${display(m.from)}：${preview(m).slice(0,80)}`).join(' · ');
-  const html=`<span class="label" title="${e(summary)}">${items.length>1?`引用 ${items.length} 条 · `:''}${e(summary)}</span>
-    <button data-do="cancelQuote" aria-label="取消引用">${icon('close',15)}</button>`;
+  const summary=items.map(m=>tr('{0}：{1}',display(m.from),preview(m).slice(0,80))).join(' · ');
+  const html=`<span class="label" title="${e(summary)}">${items.length>1?tr('引用 {0} 条',items.length)+' · ':''}${e(summary)}</span>
+    <button data-do="cancelQuote" aria-label="${tr('取消引用')}">${icon('close',15)}</button>`;
   const box=$('#quoted');
   box.hidden=false;
   if(box.innerHTML!==html)box.innerHTML=html;

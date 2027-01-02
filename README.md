@@ -6,6 +6,14 @@
 
 1.5.0 新增 SQLite、离线待发队列、送达与已读回执、多设备草稿同步、两步验证、可选加密消息、加密备份和群会议。请先了解 [加密与账号安全](PRIVACY.md)。升级前请阅读 [迁移与恢复](STORAGE.md)。另见 [开发计划](TODO.md)。
 
+## 界面语言 / Language
+
+官网、下载与部署页面、网页版、桌面聊天和管理后台支持中文和 English。首次使用时跟随浏览器或系统语言，无法匹配时显示中文。可从网站导航、登录页、聊天「更多 → 设置 → 语言」或后台顶部切换。页面会刷新，选择保存在当前站点的浏览器或桌面 WebView 内，不同步到其他设备。Windows、macOS 的原生菜单、安装程序和系统权限提示独立跟随系统语言。
+
+MyChat supports English and Chinese. Choose a language in the site header, on the sign-in page, in **More → Settings → Language**, or in the admin console. Choose **System** to follow your browser again. Messages, names, files and other user content are not translated.
+
+添加语言时，在 [i18n.js](clients/web/src/shell/i18n.js) 的 `languages` 中登记语言标签和显示名。参考 `en-*.js` 在对应页面加载词典，通过 `MyChatI18n.add` 注册译文。静态页面用 `data-i18n-static` 标记固定内容，动态文案使用 `tr('中文 {0}', value)`，用编号占位符调整语序。插入 HTML 前仍需转义用户输入；不要翻译协议字段、持久化键或用户内容。缺失词条保留中文。同步补充 [通知文案](clients/web/public/notify-worker.js)、[Windows 资源](clients/desktop/windows/NativeStrings.resx) 和 [macOS 语言包](clients/desktop/macos/en.lproj)，重新构建服务端及客户端即可。
+
 ## 1.7.0 使用指南
 
 - **聊天**：点消息旁的「…」或右键，编辑自己的普通文字、查看编辑记录、设置稍后提醒或展开楼中楼讨论。回复也会出现在主聊天中。语音旁的倍速按钮可在 0.75× 至 2× 间切换。
@@ -51,7 +59,9 @@ npm ci
 cargo run --release --locked --manifest-path server/Cargo.toml -- -data "$PWD/data"
 ```
 
-打开 [本机网页版](http://127.0.0.1:8080)，注册后即可聊天。网页和二维码组件在编译时嵌入服务端，扫码仍在浏览器本地进行。修改网页后需重新构建。已有实例请先停服备份，用 [迁移检查](STORAGE.md) 验证原数据目录的副本，不需要转换已有 SQLite 表。
+打开 [本机首页](http://127.0.0.1:8080)，选择「登录网页版」后即可注册。访客可在首页查看功能介绍，前往 [客户端下载](http://127.0.0.1:8080/download) 或 [自行部署](http://127.0.0.1:8080/deploy)。`/login` 直接进入网页版，已登录用户和桌面端访问 `/` 仍直接进入应用。
+
+网页和二维码组件在编译时嵌入服务端，扫码仍在浏览器本地进行。修改网页后需重新构建。已有实例请先停服备份，用 [迁移检查](STORAGE.md) 验证原数据目录的副本，不需要转换已有 SQLite 表。
 
 运行 `scripts/test.sh`（Bash）验证服务端。`scripts/test.sh --ui` 还会运行 Playwright 测试，需安装 Chromium（`npx playwright install chromium`）或设置 `BROWSER_BIN`。CI 还会用切换前的 Go 服务端验证 SQLite 升级、写入和导出回读；本地可设置 `MYCHAT_LEGACY_BIN` 指向编译好的旧服务端来运行同一验证。npm lockfile 不固定软件源地址，使用环境中配置的 npm registry。
 
@@ -132,7 +142,7 @@ scripts/build-mac.sh
 
 请安全备份 `~/.config/mychat-release/update.pem`，不要上传私钥。可在构建前通过 `MYCHAT_SIGNING_KEY` 指定各部署独立的私钥路径。发布桌面新版本时，需要同步更新 [服务端的 `DESKTOP_VERSION`](server/src/main.rs)、[macOS 版本](clients/desktop/macos/Info.plist)和 [Windows 客户端](clients/desktop/windows/MyChat.csproj)及[安装器](clients/desktop/windows/setup/Setup.csproj)的版本，再用同一把密钥重新打包。客户端会校验绑定版本号、文件名与包内容的 RSA-SHA256 签名。更换密钥需要用户手动安装一次。
 
-将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在首页提供下载。默认隐藏下载入口。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
+将 `dist` 中的安装包、ZIP、两个 `.sig` 文件和校验清单复制到服务器独立目录，设置 `MYCHAT_DOWNLOADS` 为其绝对路径并重启服务，即可在 `/download` 和登录页提供下载。未配置时下载页提示使用网页版，不显示安装包链接。Windows 需要 .NET Framework 4.8 和 WebView2。自行分发时请处理代码签名和公证。
 
 ## 数据与限制
 

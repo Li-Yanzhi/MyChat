@@ -6,6 +6,7 @@
 .dialogTitle h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:16px}
 .dialogBody{padding:5px 23px 22px;overflow:auto;scrollbar-width:thin;min-height:0}
 .actions{display:flex;justify-content:flex-end;gap:12px;padding:0 23px 20px;flex-shrink:0}
+.profile .actions{padding-top:12px;border-top:1px solid var(--line)}
 .primary,.secondary{padding:7px 22px;min-width:84px;min-height:33px;border-radius:5px;line-height:1.45;cursor:default}
 .primary{background:var(--green);color:white;font-weight:500}.primary:hover{background:#06ad56}
 .secondary{background:var(--control)}.secondary:hover{background:var(--pressed)}
@@ -37,7 +38,7 @@ hr{height:1px;border:0;background:var(--line);margin:5px 6px}
 .switch.yes{background:var(--green);justify-content:flex-end}
 .segment{display:flex;padding:2px;background:var(--control);border-radius:6px;font-size:13px}
 .segment button{padding:3px 10px;border-radius:4px;color:var(--sub)}
-.segment button.on{background:var(--paper);box-shadow:0 1px 2px #0001;color:var(--ink)}
+.segment button.on,.segment button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 2px #0001;color:var(--ink)}
 .center,.about,.inviteBody,.joinCard{display:flex;align-items:center;justify-content:center;gap:12px;flex-direction:column}
 .about .description{align-self:stretch;text-align:left;margin-top:2px}
 .logo{background:var(--green);color:white;display:grid;place-items:center;width:68px;height:68px;border-radius:16px;margin:7px auto}
@@ -47,10 +48,12 @@ hr{height:1px;border:0;background:var(--line);margin:5px 6px}
 .joinCard .primary,.joinCard .field{width:100%;height:43px}
 .joinCard .description{margin:0}
 .avatarLabel{font-size:13px;color:var(--sub);padding:5px 0 10px}
-.avatars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-.avatars button{padding:2px;aspect-ratio:1;overflow:hidden}
-.avatars .avatar{width:100%;height:auto;aspect-ratio:1}
-.avatars button.chosen{box-shadow:0 0 0 2px var(--green)}
+.avatarLabel .segment button{padding:6px 12px}
+.avatars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.avatars button{padding:2px;aspect-ratio:1;overflow:hidden;border-radius:11px}
+.avatars .avatar{width:100%;height:auto;aspect-ratio:1;border-radius:9px}
+.avatars button:hover{background:var(--pressed)}
+.avatars button[aria-pressed=true]{box-shadow:0 0 0 2px var(--green)}
 .formLabel{display:block;margin:14px 0 5px;font-size:13px;color:var(--sub)}
 .inviteBody .highlight{color:var(--active)}
 .inviteBody .danger{margin-top:6px}

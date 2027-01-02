@@ -258,9 +258,10 @@ test('push notices ignore admin tabs and open or focus a chat tab',async t=>{
     const response=await fetch(url+'notify-worker.js');
     assert.equal(response.status,200);
     vm.runInNewContext(await response.text(),{URL,self:{
+      location:{href:url+'notify-worker.js?lang=en'},
       addEventListener:(name,fn)=>handler.set(name,fn),
       clients:{matchAll:async()=>tabs,openWindow:value=>events.push(`opened ${value}`)},
-      registration:{showNotification:()=>events.push('notification')}
+      registration:{showNotification:(_,options)=>events.push(options.body)}
     }});
     const dispatch=async name=>{
       let done;
@@ -269,11 +270,11 @@ test('push notices ignore admin tabs and open or focus a chat tab',async t=>{
     };
     await dispatch('push');
     await dispatch('notificationclick');
-    assert.deepEqual(events,['notification','opened /']);
+    assert.deepEqual(events,['You have a new message. Open MyChat to read it.','opened /']);
     tabs.push({url:url+'index.html?from=push',focused:true,focus:()=>events.push('focused chat')});
     await dispatch('push');
     await dispatch('notificationclick');
-    assert.deepEqual(events,['notification','opened /','focused chat']);
+    assert.deepEqual(events,['You have a new message. Open MyChat to read it.','opened /','focused chat']);
   });
 });
 

@@ -23,7 +23,8 @@ sdk="$HOME/.nuget/packages/microsoft.web.webview2/1.0.3650.58"
 cp "$sdk/runtimes/win-x64/native/WebView2Loader.dll" "$out/"
 cp "$sdk/LICENSE.txt" "$out/WebView2-LICENSE.txt"
 cp "$sdk/NOTICE.txt" "$out/WebView2-NOTICE.txt"
-(cd "$out" && zip -q -X "$OLDPWD/dist/MyChat-Windows-x64.zip" MyChat.exe MyChat.exe.config Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-*.txt)
+cp "$client/Quick Start.txt" "$out/"
+(cd "$out" && zip -q -X "$OLDPWD/dist/MyChat-Windows-x64.zip" MyChat.exe MyChat.exe.config Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-*.txt "Quick Start.txt")
 dotnet build "$client/setup/Setup.csproj" -c Release -p:NuGetAudit=false
 cp "$client/setup/bin/Release/net48/MyChat-Setup.exe" dist/MyChat-Setup-x64.exe
 file "$out/MyChat.exe" dist/MyChat-Setup-x64.exe

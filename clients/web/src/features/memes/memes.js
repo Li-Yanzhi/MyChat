@@ -1,13 +1,13 @@
 'use strict';
 const memePack = {
-  fine:'问题不大', cinema:'绝对神作', buttons:'早睡还是再刷一条',
-  drake:'上班下班', disaster:'我就改了一行', trade:'交易提议',
-  mind:'周一应该放假', escape:'摸鱼', pigeon:'这是爱情吗', handshake:'达成共识'
+  fine:tr('问题不大'), cinema:tr('绝对神作'), buttons:tr('早睡还是再刷一条'),
+  drake:tr('上班下班'), disaster:tr('我就改了一行'), trade:tr('交易提议'),
+  mind:tr('周一应该放假'), escape:tr('摸鱼'), pigeon:tr('这是爱情吗'), handshake:tr('达成共识')
 };
 function faceTabs(memes){
-  return `<div class="faceTabs"><button data-do="emoji" aria-pressed="${!memes}">表情</button>
-    <button data-do="memes" aria-pressed="${memes}">Meme</button>
-    ${memes?'<button data-do="addMeme">＋ 添加</button>':''}</div>`;
+  return `<div class="faceTabs"><button data-do="emoji" aria-pressed="${!memes}">${tr('表情')}</button>
+    <button data-do="memes" aria-pressed="${memes}">${tr('Meme')}</button>
+    ${memes?`<button data-do="addMeme">＋ ${tr('添加')}</button>`:''}</div>`;
 }
 let memeDB;
 async function memeOp(actor,mode,fn){
@@ -22,11 +22,11 @@ async function memeOp(actor,mode,fn){
     const tx=conn.transaction('images',mode);
     const req=fn(tx.objectStore('images'),id=>[actor,id]);
     tx.oncomplete=()=>resolve(req.result);
-    tx.onabort=()=>reject(new Error('无法访问 Meme 图库，请检查设备存储空间'));
+    tx.onabort=()=>reject(new Error(tr('无法访问 Meme 图库，请检查设备存储空间')));
   });
 }
 function memeTile(id,title,src,remove=false){
-  return `<button data-do="${remove?'removeMeme':'sendMeme'}" data-id="${id}" title="${e((remove?'移除 ':'发送 ')+title)}">
+  return `<button data-do="${remove?'removeMeme':'sendMeme'}" data-id="${id}" title="${e(remove?tr('移除 {0}',title):tr('发送 {0}',title))}">
     <img alt="${e(title)}" src="${src}">${remove?'<span>×</span>':''}</button>`;
 }
 async function showMemes(manage=false){
@@ -36,15 +36,15 @@ async function showMemes(manage=false){
   let keys=[];
   try{
     keys=await memeOp(actor,'readonly',(s,key)=>s.getAllKeys(IDBKeyRange.bound(key(''),key('\uffff'))));
-  }catch{toast('本机图库不可用，仍可发送内置 Meme')}
+  }catch{toast(tr('本机图库不可用，仍可发送内置 Meme'))}
   if(db?.me!==actor||!active()||!$pop.hidden)return;
   const synced=db.memeFiles||[];
-  pop(anchor,faceTabs(true)+`<div class="myMemes"></div><div class="memeTitle">内置精选</div><div class="memeGrid">${tiles}</div>`,'emojiPanel memePanel'+(keys.length||synced.length?' hasCustom':''));
+  pop(anchor,faceTabs(true)+`<div class="myMemes"></div><div class="memeTitle">${tr('内置精选')}</div><div class="memeGrid">${tiles}</div>`,'emojiPanel memePanel'+(keys.length||synced.length?' hasCustom':''));
   const area=$('.myMemes');
-  if(!keys.length&&!synced.length){area.textContent='添加的 Meme 默认仅保存在此设备，可在管理中开启跨设备同步';return}
-  area.innerHTML=`<div class="memeTitle">我的 Meme${keys.length?`<button data-do="syncMemes">同步本机图库</button>`:''}<button data-do="${manage?'memes':'manageMemes'}">${manage?'完成':'管理'}</button></div>
-    ${synced.length?`已同步<div class="memeGrid">${synced.map(({id,name})=>`<button data-do="${manage?'removeCloudMeme':'sendCloudMeme'}" data-id="${e(id)}" title="${e((manage?'从所有设备移除 ':'发送 ')+name)}"><img alt="${e(name)}" ${src(id)}>${manage?'<span>×</span>':''}</button>`).join('')}</div>`:''}
-    ${keys.length?'仅本机<div class="memeGrid"></div>':''}`;
+  if(!keys.length&&!synced.length){area.textContent=tr('添加的 Meme 默认仅保存在此设备，可在管理中开启跨设备同步');return}
+  area.innerHTML=`<div class="memeTitle">${tr('我的 Meme')}${keys.length?`<button data-do="syncMemes">${tr('同步本机图库')}</button>`:''}<button data-do="${manage?'memes':'manageMemes'}">${manage?tr('完成'):tr('管理')}</button></div>
+    ${synced.length?`${tr('已同步')}<div class="memeGrid">${synced.map(({id,name})=>`<button data-do="${manage?'removeCloudMeme':'sendCloudMeme'}" data-id="${e(id)}" title="${e(manage?tr('从所有设备移除 {0}',name):tr('发送 {0}',name))}"><img alt="${e(name)}" ${src(id)}>${manage?'<span>×</span>':''}</button>`).join('')}</div>`:''}
+    ${keys.length?`${tr('仅本机')}<div class="memeGrid"></div>`:''}`;
   hydrate(area);
   const grid=area.lastElementChild;
   for(const [,id] of keys.reverse()){
@@ -61,7 +61,7 @@ actionMap.memes=()=>showMemes();
 actionMap.manageMemes=()=>showMemes(true);
 actionMap.syncMemes=()=>{
   const actor=db.me;
-  ask('同步本机图库','本机自定义 Meme 将上传至你的服务器并占用个人配额，成功后改用所有设备共享的图库。','同步',async()=>{
+  ask(tr('同步本机图库'),tr('本机自定义 Meme 将上传至你的服务器并占用个人配额，成功后改用所有设备共享的图库。'),tr('同步'),async()=>{
     const keys=await memeOp(actor,'readonly',(s,key)=>s.getAllKeys(IDBKeyRange.bound(key(''),key('\uffff'))));
     try{
       for(const [,id] of keys){
@@ -76,7 +76,7 @@ actionMap.syncMemes=()=>{
     return ()=>showMemes();
   });
 };
-actionMap.removeCloudMeme=id=>ask('移除已同步的 Meme','将从所有设备的图库移除，不撤回已发消息。','移除',async()=>{
+actionMap.removeCloudMeme=id=>ask(tr('移除已同步的 Meme'),tr('将从所有设备的图库移除，不撤回已发消息。'),tr('移除'),async()=>{
   await api('meme',{actor:db.me,file:id,enabled:false});await refresh();
   return ()=>showMemes(true);
 });
@@ -102,7 +102,7 @@ actionMap.addMeme=()=>{
       saved++;
     }
     if(db?.me!==actor)return;
-    toast(saved===files.length?'已添加 '+saved+' 张 Meme':`已添加 ${saved} 张，请选择 10 MB 以内的 PNG、JPG、WebP 或 GIF 图片`);
+    toast(saved===files.length?tr('已添加 {0} 张 Meme',saved):tr('已添加 {0} 张，请选择 10 MB 以内的 PNG、JPG、WebP 或 GIF 图片',saved));
     await showMemes();
   });
 };
@@ -117,11 +117,11 @@ actionMap.sendMeme=async id=>{
   let file;
   if(Object.hasOwn(memePack,id)){
     const response=await fetch('/memes/'+id+'.png');
-    if(!response.ok)throw new Error('Meme 加载失败，请重试');
+    if(!response.ok)throw new Error(tr('Meme 加载失败，请重试'));
     file=new File([await response.blob()],id+'.png',{type:'image/png'});
   }else{
     file=await memeOp(actor,'readonly',(s,key)=>s.get(key(id)));
-    if(!file)throw new Error('这张 Meme 已移除');
+    if(!file)throw new Error(tr('这张 Meme 已移除'));
   }
   if(db?.me===actor&&current()?.id===chat&&active())await enqueue(chat,{text:''},file);
 };

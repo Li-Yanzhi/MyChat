@@ -2,12 +2,12 @@
 async function cropAvatar(file){
   const box=$('#avatarCrop');
   if(!box||!file)return;
-  if(file.size>10*1024*1024)throw new Error('请选择 10 MB 以内的图片');
+  if(file.size>10*1024*1024)throw new Error(tr('请选择 10 MB 以内的图片'));
   const source=new Image(),url=URL.createObjectURL(file);
-  try{source.src=url;await source.decode()}catch{throw new Error('无法读取图片')}finally{URL.revokeObjectURL(url)}
+  try{source.src=url;await source.decode()}catch{throw new Error(tr('无法读取图片'))}finally{URL.revokeObjectURL(url)}
   if(!box.isConnected)return;
   box.hidden=false;
-  box.innerHTML=`<canvas width="512" height="512"></canvas><label>拖动调整位置 · 缩放<input type="range" min="1" max="4" value="1" step="0.01"></label>`;
+  box.innerHTML=`<canvas width="512" height="512"></canvas><label>${tr('拖动调整位置 · 缩放')}<input type="range" min="1" max="4" value="1" step="0.01"></label>`;
   const canvas=box.querySelector('canvas'),slider=box.querySelector('input'),ctx=canvas.getContext('2d');
   let x=0,y=0,start;
   function draw(){
@@ -28,18 +28,18 @@ async function cropAvatar(file){
   };
   canvas.onlostpointercapture=()=>start=null;
   slider.oninput=draw;draw();
-  all('.avatars button').forEach(el=>el.classList.remove('chosen'));
+  all('.avatars button').forEach(el=>el.ariaPressed='false');
   box.scrollIntoView({block:'nearest'});
 }
 
 function groupOptions(c){
   const own=c.leader===db.me;
-  return `<div class="bio"><span>群主</span>${e(display(c.leader))}</div>
-    ${own?line('rename','群聊名称','<span class="label">'+e(chatName(c))+'</span>'):''}
-    ${line('notice','群公告','<span class="label">'+e(c.notice||'暂无公告')+'</span>')}
-    ${own?line('groupQR','群二维码'):''}
-    ${own&&c.members.length>1?line('manageGroup','转让群主','','transfer')+line('manageGroup','移出成员','','remove'):''}
-    ${line('endGroup',own?'解散群聊':'退出群聊',' ',own?'dissolve':'leave','danger')}`;
+  return `<div class="bio"><span>${tr('群主')}</span>${e(display(c.leader))}</div>
+    ${own?line('rename',tr('群聊名称'),'<span class="label">'+e(chatName(c))+'</span>'):''}
+    ${line('notice',tr('群公告'),'<span class="label">'+e(c.notice||tr('暂无公告'))+'</span>')}
+    ${own?line('groupQR',tr('群二维码')):''}
+    ${own&&c.members.length>1?line('manageGroup',tr('转让群主'),'','transfer')+line('manageGroup',tr('移出成员'),'','remove'):''}
+    ${line('endGroup',own?tr('解散群聊'):tr('退出群聊'),' ',own?'dissolve':'leave','danger')}`;
 }
 async function groupChange(chat,kind,id='',text=''){
   await api('group',{chat,kind,id,text});await refresh();
@@ -48,19 +48,19 @@ async function groupChange(chat,kind,id='',text=''){
 Object.assign(actionMap,{
   notice(){
     const c=current(),own=c.leader===db.me;
-    modal('群公告',own?`<textarea class="noticeText" maxlength="500" placeholder="填写群公告，清空可移除">${e(c.notice)}</textarea>`:`<div class="noticeRead">${e(c.notice||'暂无公告')}</div>`,own?'发布':null,()=>groupChange(c.id,'notice','',$('.noticeText').value));
+    modal(tr('群公告'),own?`<textarea class="noticeText" maxlength="500" placeholder="${tr('填写群公告，清空可移除')}">${e(c.notice)}</textarea>`:`<div class="noticeRead">${e(c.notice||tr('暂无公告'))}</div>`,own?tr('发布'):null,()=>groupChange(c.id,'notice','',$('.noticeText').value));
   },
   manageGroup(kind){
-    const c=current(),name=kind==='transfer'?'转让群主':'移出成员';
+    const c=current(),name=kind==='transfer'?tr('转让群主'):tr('移出成员');
     modal(name,others(c).map(id=>`<button class="checkRow" data-do="groupTarget" data-kind="${kind}" data-id="${e(id)}">${avatar(id,32)}<span class="label">${e(display(id))}</span>${icon('right',15)}</button>`).join(''));
   },
   groupTarget(id,el){
     const c=current(),k=el.dataset.kind;
-    ask(k==='transfer'?'转让群主':'移出成员',k==='transfer'?'将群主权限交给 '+display(id)+'？':'将 '+display(id)+' 移出本群？','确定',()=>groupChange(c.id,k,id));
+    ask(k==='transfer'?tr('转让群主'):tr('移出成员'),k==='transfer'?tr('将群主权限交给 {0}？',display(id)):tr('将 {0} 移出本群？',display(id)),tr('确定'),()=>groupChange(c.id,k,id));
   },
   endGroup(k){
-    const c=current(),name=k==='leave'?'退出群聊':'解散群聊';
-    ask(name,(k==='leave'?'退出后你':'解散后所有成员')+'将无法再查看本群消息。确认继续？',name,()=>groupChange(c.id,k));
+    const c=current(),name=k==='leave'?tr('退出群聊'):tr('解散群聊');
+    ask(name,k==='leave'?tr('退出后你将无法再查看本群消息。确认继续？'):tr('解散后所有成员将无法再查看本群消息。确认继续？'),name,()=>groupChange(c.id,k));
   }
 });
 
@@ -69,7 +69,7 @@ async function loadQR(){
   if(!codec)codec=Promise.all(['qrcode','jsQR'].map(name=>new Promise((resolve,reject)=>{
     const s=document.createElement('script');s.src='/qr/'+name+'.js';s.onload=resolve;s.onerror=reject;document.head.append(s);
   })));
-  try{await codec}catch{codec=null;throw new Error('二维码组件加载失败，请重试')}
+  try{await codec}catch{codec=null;throw new Error(tr('二维码组件加载失败，请重试'))}
 }
 function mychatMatrix(text){
   const code=qrcode(0,'M');
@@ -82,12 +82,12 @@ async function showQR(group,reset=false){
   const c=group?current():null;
   const link=group?await api('groupCode',{chat:c.id,kind:reset?'reset':''}):null;
   const url=location.origin+'/#'+(group?'group='+link.key:'friend='+user(db.me).handle);
-  modal(group?'群二维码':'我的二维码',`<section class="codeSheet">
+  modal(group?tr('群二维码'):tr('我的二维码'),`<section class="codeSheet">
     ${group?chatAvatar(c,48):avatar(db.me,48)}<h2>${e(group?chatName(c):display(db.me))}</h2>
-    <canvas id="qrCode" aria-label="二维码"></canvas>
-    <small>${group?'扫码可加入群聊并查看历史消息 · '+time(link.until)+' 到期':'扫码添加我为好友 · @'+e(user(db.me).handle)}</small>
-    <div><button class="secondary" id="codeCopy">复制链接</button><button class="primary" id="codeSave" disabled>保存图片</button></div>
-    ${group?'<button class="link" data-do="resetQR">重置二维码</button><button class="danger" data-do="revokeQR">停用二维码</button>':''}</section>`,null,null,'qrSheet');
+    <canvas id="qrCode" aria-label="${tr('二维码')}"></canvas>
+    <small>${e(group?tr('扫码可加入群聊并查看历史消息 · {0} 到期',time(link.until)):tr('扫码添加我为好友 · @{0}',user(db.me).handle))}</small>
+    <div><button class="secondary" id="codeCopy">${tr('复制链接')}</button><button class="primary" id="codeSave" disabled>${tr('保存图片')}</button></div>
+    ${group?`<button class="link" data-do="resetQR">${tr('重置二维码')}</button><button class="danger" data-do="revokeQR">${tr('停用二维码')}</button>`:''}</section>`,null,null,'qrSheet');
   $('#codeCopy').onclick=()=>copyText(url).catch(fail);
   const canvas=$('#qrCode');
   await loadQR();if(!canvas.isConnected)return;
@@ -97,20 +97,21 @@ async function showQR(group,reset=false){
   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#142a25';
   data.forEach((v,i)=>{if(v)ctx.fillRect(i%size*scale,Math.floor(i/size)*scale,scale,scale)});
   $('#codeSave').disabled=false;
-  $('#codeSave').onclick=()=>canvas.toBlob(blob=>downloadURL(URL.createObjectURL(blob),'MyChat-二维码.png',true));
+  $('#codeSave').onclick=()=>canvas.toBlob(blob=>downloadURL(URL.createObjectURL(blob),tr('MyChat-二维码.png'),true));
 }
 async function handleCode(text){
   let url;
   try{url=new URL(text)}catch{}
-  if(!url||url.origin!==location.origin||url.pathname!=='/'||url.username||url.password)throw new Error('请选择本站的 MyChat 二维码');
+  if(!url||url.origin!==location.origin||url.pathname!=='/'||url.username||url.password)throw new Error(tr('请选择本站的 MyChat 二维码'));
   const args=new URLSearchParams(url.hash.slice(1));
   if(/^[a-z][a-z0-9_]{2,23}$/.test(args.get('friend')||'')){
     addFriend();$('#friendID').value=args.get('friend');return;
   }
   const key=args.get('group')||'';
-  if(!/^[\w-]{32}$/.test(key))throw new Error('无法识别该二维码');
+  if(!/^[\w-]{32}$/.test(key))throw new Error(tr('无法识别该二维码'));
   const info=await api('previewCode',{id:key});
-  ask(info.name||'群聊',`群主 ${info.owner} · ${info.count} 位成员。${info.joined?'你已经在该群内。':'加入后可以查看群聊历史，群成员可查看你的资料。'}`,info.joined?'打开群聊':'加入群聊',async()=>{
+  const detail=info.joined?tr('你已经在该群内。'):tr('加入后可以查看群聊历史，群成员可查看你的资料。');
+  ask(info.name||tr('群聊'),tr('群主 {0} · {1} 位成员。{2}',info.owner,info.count,detail),info.joined?tr('打开群聊'):tr('加入群聊'),async()=>{
     const r=await api('joinCode',{id:key});await refresh();return ()=>openChat(r.id);
   });
 }
@@ -129,22 +130,23 @@ function decodeFrame(obj){
 }
 Object.assign(actionMap,{
   myQR:()=>showQR(false),groupQR:()=>showQR(true),
-  resetQR:()=>ask('重置二维码','旧二维码将立即失效。','重置',()=>()=>showQR(true,true)),
-  revokeQR(){const chat=current().id;ask('停用二维码','已分享的群二维码将立即失效。','停用',async()=>{await api('groupCode',{chat,kind:'revoke'});toast('已停用')})},
+  resetQR:()=>ask(tr('重置二维码'),tr('旧二维码将立即失效。'),tr('重置'),()=>()=>showQR(true,true)),
+  revokeQR(){const chat=current().id;ask(tr('停用二维码'),tr('已分享的群二维码将立即失效。'),tr('停用'),async()=>{await api('groupCode',{chat,kind:'revoke'});toast(tr('已停用'))})},
   scanQR(){
-    modal('扫一扫',`<div class="codeSheet">${icon('qr',62)}<p>识别好友或群聊二维码</p><small>图片只在设备内识别</small><button class="primary" data-do="cameraQR">打开摄像头</button><button class="secondary" data-do="imageQR">从图片识别</button><button class="link" data-do="pasteQR">粘贴邀请链接</button></div>`);
+    modal(tr('扫一扫'),`<div class="codeSheet">${icon('qr',62)}<p>${tr('识别好友或群聊二维码')}</p><small>${tr('图片只在设备内识别')}</small>
+      <button class="primary" data-do="cameraQR">${tr('打开摄像头')}</button><button class="secondary" data-do="imageQR">${tr('从图片识别')}</button><button class="link" data-do="pasteQR">${tr('粘贴邀请链接')}</button></div>`);
   },
-  pasteQR(){editValue('邀请链接','',512,v=>()=>handleCode(v.trim()))},
+  pasteQR(){editValue(tr('邀请链接'),'',512,v=>()=>handleCode(v.trim()))},
   imageQR(){pick('image/*',false,async files=>{
     const img=new Image();img.src=URL.createObjectURL(files[0]);
     try{
       await Promise.all([img.decode(),loadQR()]);const text=decodeFrame(img);
-      if(!text)throw new Error('未识别到二维码');await handleCode(text);
+      if(!text)throw new Error(tr('未识别到二维码'));await handleCode(text);
     }finally{URL.revokeObjectURL(img.src)}
   })},
   async cameraQR(){
-    if(activeCall||recorder?.state==='recording')return toast('请先结束通话或录音');
-    modal('对准二维码','<video id="scanner" autoplay muted playsinline></video><p class="description">请将二维码完整放入画面</p>');
+    if(activeCall||recorder?.state==='recording')return toast(tr('请先结束通话或录音'));
+    modal(tr('对准二维码'),`<video id="scanner" autoplay muted playsinline></video><p class="description">${tr('请将二维码完整放入画面')}</p>`);
     const v=$('#scanner');
     let stream,timer;
     const stop=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());v.srcObject=null};
@@ -158,7 +160,7 @@ Object.assign(actionMap,{
         const text=decodeFrame(v);
         if(text){closeModal();handleCode(text).catch(fail)}
       },330);
-    }catch{stop();if(v.isConnected){closeModal();toast('无法扫码，请检查摄像头权限或从图片识别')}}
+    }catch{stop();if(v.isConnected){closeModal();toast(tr('无法扫码，请检查摄像头权限或从图片识别'))}}
   }
 });
 
@@ -167,11 +169,11 @@ function taggedContacts(friends){
   const tags=[...new Set(friends.flatMap(f=>p.tags[f.id]||[]))];
   if(!tags.includes(chosenTag))chosenTag='';
   const list=chosenTag?friends.filter(f=>p.tags[f.id]?.includes(chosenTag)):friends;
-  return (tags.length?`<div class="tagFilter">${['',...tags].map(t=>`<button class="${chosenTag===t?'current':''}" data-do="tagFilter" data-id="${e(t)}">${e(t||'全部')}</button>`).join('')}</div>`:'')+
-    (list.length?groupLabel('联系人 · '+list.length)+list.map(contactRow).join(''):'');
+  return (tags.length?`<div class="tagFilter">${['',...tags].map(t=>`<button class="${chosenTag===t?'current':''}" data-do="tagFilter" data-id="${e(t)}">${e(t||tr('全部'))}</button>`).join('')}</div>`:'')+
+    (list.length?groupLabel(tr('联系人 · {0}',list.length))+list.map(contactRow).join(''):'');
 }
 actionMap.tagFilter=id=>{chosenTag=id;renderList()};
-actionMap.tags=id=>editValue('联系人标签（用逗号分隔）',(p.tags[id]||[]).join('，'),100,value=>{
+actionMap.tags=id=>editValue(tr('联系人标签（用逗号分隔）'),(p.tags[id]||[]).join(tr('，')),100,value=>{
   p.tags[id]=[...new Set(value.split(/[，,]/).map(x=>x.trim()).filter(Boolean))];
   save(0);render();
 });
@@ -179,8 +181,8 @@ actionMap.tags=id=>editValue('联系人标签（用逗号分隔）',(p.tags[id]|
 shapes.mention='<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>';
 actionMap.mention=()=>{
   const c=current();
-  if(!others(c).length)return toast('群里还没有其他成员');
-  modal('提及群成员',others(c).map(id=>`<button class="checkRow" data-do="mentionPerson" data-id="${e(id)}">${avatar(id,32)}<span class="label">${e(display(id))}</span><small>@${e(user(id).handle)}</small></button>`).join(''));
+  if(!others(c).length)return toast(tr('群里还没有其他成员'));
+  modal(tr('提及群成员'),others(c).map(id=>`<button class="checkRow" data-do="mentionPerson" data-id="${e(id)}">${avatar(id,32)}<span class="label">${e(display(id))}</span><small>@${e(user(id).handle)}</small></button>`).join(''));
 };
 actionMap.mentionPerson=id=>{
   const prev=$compose.value.slice(0,$compose.selectionStart);
@@ -194,7 +196,7 @@ function reactions(m){
   if(!m.reactions)return '';
   const groups=faces.map(face=>{
     const ids=Object.keys(m.reactions).filter(id=>m.reactions[id]===face);
-    return ids.length?`<button title="${e(ids.map(display).join('、'))}" data-do="respondEmoji" data-id="${e(m.id)}" data-face="${face}" class="${ids.includes(db.me)?'mine':''}">${face} ${ids.length}</button>`:'';
+    return ids.length?`<button title="${e(ids.map(display).join(tr('、')))}" data-do="respondEmoji" data-id="${e(m.id)}" data-face="${face}" class="${ids.includes(db.me)?'mine':''}">${face} ${ids.length}</button>`:'';
   }).join('');
   return groups?'<div class="reactions">'+groups+'</div>':'';
 }
@@ -208,43 +210,50 @@ actionMap.respondEmoji=async(id,el)=>{
 shapes.poll='<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 15v-4m4 4V7m4 8v-2"/>';
 function pollCard(m){
   const {votes,closed,options}=m.poll,total=Object.keys(votes).length,mine=votes[db.me];
-  return `<div class="pollCard"><small>${icon('poll',16)} 群投票 · ${closed?'已结束':mine?'已投票':'单选'} · ${total} 人参与</small>
+  return `<div class="pollCard"><small>${icon('poll',16)} ${tr('群投票')} · ${closed?tr('已结束'):mine?tr('已投票'):tr('单选')} · ${tr('{0} 人参与',total)}</small>
     <b>${e(m.text)}</b>${options.map((option,i)=>{
       const ids=Object.keys(votes).filter(k=>votes[k]===i+1),pct=Math.round(100*ids.length/(total||1));
-      return `<button data-do="vote" data-id="${e(m.id)}" data-index="${i+1}" title="${e(ids.map(display).join('、'))}" ${mine||closed?'disabled':''}><i style="width:${pct}%"></i><span>${mine===i+1?'✓ ':''}${e(option)}</span><span>${ids.length} 票</span></button>`;
-    }).join('')}<footer><small>实名 · 每人一票</small>${!closed&&(m.from===db.me||current()?.leader===db.me)?`<button data-do="closePoll" data-id="${e(m.id)}">结束投票</button>`:''}</footer></div>`;
+      return `<button data-do="vote" data-id="${e(m.id)}" data-index="${i+1}" title="${e(ids.map(display).join(tr('、')))}" ${mine||closed?'disabled':''}><i style="width:${pct}%"></i><span>${mine===i+1?'✓ ':''}${e(option)}</span><span>${ids.length===1?tr('1 票'):tr('{0} 票',ids.length)}</span></button>`;
+    }).join('')}<footer><small>${tr('实名 · 每人一票')}</small>${!closed&&(m.from===db.me||current()?.leader===db.me)?`<button data-do="closePoll" data-id="${e(m.id)}">${tr('结束投票')}</button>`:''}</footer></div>`;
 }
 actionMap.createPoll=()=>{
   const chat=current().id;
-  modal('发起群投票','<div class="field"><input id="pollTitle" maxlength="100" placeholder="投票主题"></div><textarea class="noticeText" id="pollOptions" placeholder="每行一个选项，共 2 至 8 项"></textarea><p class="description">实名单选，提交后不能改票。发起人和群主可结束投票。</p>','发起',async()=>{
+  modal(tr('发起群投票'),`<div class="field"><input id="pollTitle" maxlength="100" placeholder="${tr('投票主题')}"></div>
+    <textarea class="noticeText" id="pollOptions" placeholder="${tr('每行一个选项，共 2 至 8 项')}"></textarea>
+    <p class="description">${tr('实名单选，提交后不能改票。发起人和群主可结束投票。')}</p>`,tr('发起'),async()=>{
     await api('poll',{chat,text:$('#pollTitle').value,options:$('#pollOptions').value.split('\n').map(s=>s.trim()).filter(Boolean)});
     await refresh();scrollBottom();
   });
 };
 actionMap.vote=(id,el)=>{
   const chat=current().id,amount=Number(el.dataset.index);
-  ask('确认投票','选择「'+findMessage(id).poll.options[amount-1]+'」后不可更改，全群可见。','投票',async()=>{
+  ask(tr('确认投票'),tr('选择「{0}」后不可更改，全群可见。',findMessage(id).poll.options[amount-1]),tr('投票'),async()=>{
     await api('vote',{chat,id,amount});await refresh();
   });
 };
 actionMap.closePoll=id=>{
   const chat=current().id;
-  ask('结束投票','结束后将不再接受新投票。','结束',async()=>{await api('closePoll',{chat,id});await refresh()});
+  ask(tr('结束投票'),tr('结束后将不再接受新投票。'),tr('结束'),async()=>{await api('closePoll',{chat,id});await refresh()});
 };
 
 actionMap.devices=async()=>{
   const {items}=await api('devices',{});
-  const date=t=>new Date(t).toLocaleString('zh-CN');
-  modal('登录设备管理',`<p class="description">每次登录单独列出。退出后，该设备需要重新登录。</p>${items.map(d=>`<div class="device"><div><b>${e(d.name)}</b>${d.created?'<small>登录于 '+e(date(d.created))+'</small>':''}<small>有效至 ${e(date(d.until))}</small></div>${d.current?'<strong>本机</strong>':`<button class="danger" data-do="signoutDevice" data-id="${e(d.id)}" data-name="${e(d.name)}">退出</button>`}</div>`).join('')}`);
+  const date=t=>new Date(t).toLocaleString(MyChatI18n.locale);
+  modal(tr('登录设备管理'),`<p class="description">${tr('每次登录单独列出。退出后，该设备需要重新登录。')}</p>${items.map(d=>{
+    const name=d.name==='旧版登录'?tr('旧版登录'):d.name.replace(/^浏览器(?= · |$)/,tr('浏览器'));
+    return `<div class="device"><div><b>${e(name)}</b>
+      ${d.created?`<small>${e(tr('登录于 {0}',date(d.created)))}</small>`:''}<small>${e(tr('有效至 {0}',date(d.until)))}</small></div>
+      ${d.current?`<strong>${tr('本机')}</strong>`:`<button class="danger" data-do="signoutDevice" data-id="${e(d.id)}" data-name="${e(name)}">${tr('退出')}</button>`}</div>`;
+  }).join('')}`);
 };
 actionMap.signoutDevice=(id,el)=>{
-  ask('退出其他设备','确认让 '+el.dataset.name+' 退出登录？','退出',async()=>{
+  ask(tr('退出其他设备'),tr('确认让 {0} 退出登录？',el.dataset.name),tr('退出'),async()=>{
     await api('signoutDevice',{id});return actionMap.devices;
   });
 };
 
 actionMap.inviteMember=id=>{
   const u=user(id);
-  if(!u.handle)return toast('该成员已退出群聊');
+  if(!u.handle)return toast(tr('该成员已退出群聊'));
   addFriend();$('#friendID').value=u.handle;
 };

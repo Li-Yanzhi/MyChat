@@ -10,6 +10,12 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/panels.css">
   <link rel="stylesheet" href="/calls.css">
+  <link rel="stylesheet" href="/i18n.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/en-shell.js"></script>
+  <script defer src="/en-errors.js"></script>
+  <script defer src="/en-messaging.js"></script>
+  <script defer src="/en-communication.js"></script>
   <script defer src="/icons.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/panels.js"></script>
@@ -18,6 +24,7 @@
   <script defer src="/calls.js"></script>
   <link rel="stylesheet" href="/cloud.css">
   <link rel="stylesheet" href="/site.css">
+  <script defer src="/downloads.js"></script>
   <script defer src="/cloud.js"></script>
   <link rel="stylesheet" href="/points.css">
   <script defer src="/points.js"></script>
@@ -37,7 +44,7 @@
 </head>
 <body>
 <div id="start"><div class="spinner"></div></div>
-<main id="app" hidden>
+<main id="app" data-i18n-static hidden>
   <nav id="rail" aria-label="主导航"></nav>
   <section id="side">
     <div class="sidehead drag"><div class="searchbox"><i id="glass"></i><input id="search" placeholder="搜索" autocomplete="off" spellcheck="false" aria-label="搜索"><button id="cancelSearch" aria-label="取消搜索" data-do="clearSearch" hidden>×</button></div><button class="plus" data-do="add" aria-label="添加"></button></div>
@@ -67,7 +74,7 @@
   </section>
 </main>
 <div id="selectionBox" aria-hidden="true" hidden></div>
-<div id="disconnected" hidden>连接已断开，正在重试…</div>
+<div id="disconnected" data-i18n-static hidden>连接已断开，正在重试…</div>
 <div id="shade" hidden><section id="modal" role="dialog" aria-modal="true" aria-labelledby="dialogHeading" class="scroll"></section></div>
 <div id="pop" hidden></div><div id="toast" role="status" hidden></div>
 <input type="file" id="picker" hidden multiple>

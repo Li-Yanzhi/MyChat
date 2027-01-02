@@ -1,0 +1,47 @@
+"menu.about" = "About MyChat";
+"menu.checkUpdates" = "Check for Updates…";
+"menu.logout" = "Sign Out…";
+"menu.settings" = "Settings…";
+"menu.services" = "Services";
+"menu.hide" = "Hide MyChat";
+"menu.hideOthers" = "Hide Others";
+"menu.showAll" = "Show All";
+"menu.quit" = "Quit MyChat";
+
+"menu.chat" = "Chat";
+"menu.addFriend" = "Add Friend…";
+"menu.capture" = "Take Screenshot…";
+"menu.newChat" = "New Chat…";
+"menu.openChatWindow" = "Open in New Window";
+"menu.search" = "Search";
+"menu.closeWindow" = "Close Window";
+
+"menu.edit" = "Edit";
+"menu.undo" = "Undo";
+"menu.redo" = "Redo";
+"menu.cut" = "Cut";
+"menu.copy" = "Copy";
+"menu.paste" = "Paste";
+"menu.selectAll" = "Select All";
+"menu.emoji" = "Emoji & Symbols";
+
+"menu.view" = "View";
+"menu.zoomIn" = "Zoom In";
+"menu.zoomOut" = "Zoom Out";
+"menu.resetZoom" = "Actual Size";
+"menu.fullScreen" = "Enter Full Screen";
+
+"menu.window" = "Window";
+"menu.minimize" = "Minimize";
+"menu.zoom" = "Zoom";
+"menu.showMain" = "Show MyChat";
+
+"connection.failed" = "Can’t connect to MyChat";
+"connection.hint" = "Check your internet connection and try again.";
+"button.retry" = "Retry";
+"button.quit" = "Quit";
+"button.choose" = "Choose";
+"button.ok" = "OK";
+"button.confirm" = "OK";
+"button.cancel" = "Cancel";
+"notification.newMessage" = "You have a new message.";

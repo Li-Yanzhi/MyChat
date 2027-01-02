@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using static NativeStrings;
 
 sealed class MyChatWindow : Form
 {
@@ -105,7 +106,7 @@ sealed class MyChatWindow : Form
             await view.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('mychat-capture',{detail:{id:'"+id+"',dataURL:'"+image+"',error:"+(failed?"true":"false")+"}}))");
         }catch(InvalidOperationException){}
     }
-    private Button retry = new Button { Text="重新连接 MyChat", Dock=DockStyle.Fill, Visible=false };
+    private Button retry = new Button { Text=Get("reconnect"), Dock=DockStyle.Fill, Visible=false };
     private static bool Trusted(string s)
     {
         if (s.StartsWith("blob:", StringComparison.Ordinal)) s=s.Substring(5);
@@ -121,22 +122,22 @@ sealed class MyChatWindow : Form
         AutoScaleMode=AutoScaleMode.Dpi;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var menu=new MenuStrip();
-        var chat=new ToolStripMenuItem("聊天(&C)");
-        var options=new ToolStripMenuItem("设置(&S)");
+        var chat=new ToolStripMenuItem(Get("menu.chat"));
+        var options=new ToolStripMenuItem(Get("menu.options"));
         void Add(ToolStripMenuItem group,string label,Keys key,string command){
             var entry=new ToolStripMenuItem(label,null,(s,e)=>Dispatch(command));
             entry.ShortcutKeys=key;group.DropDownItems.Add(entry);
         }
-        Add(chat,"添加好友",Keys.Control|Keys.D,"addFriend");
-        Add(chat,"发起聊天",Keys.Control|Keys.N,"new");
-        Add(chat,"在独立窗口打开",Keys.Control|Keys.Alt|Keys.O,"openChatWindow");
-        chat.DropDownItems.Add(new ToolStripMenuItem("显示主窗口",null,(s,e)=>main.ActivateChat("focusChat")){ShortcutKeys=Keys.Control|Keys.Alt|Keys.M});
-        Add(chat,"截图",Keys.Control|Keys.Shift|Keys.A,"capture");
-        Add(chat,"搜索",Keys.Control|Keys.F,"search");
-        Add(options,"个人信息",Keys.None,"profile");
-        Add(options,"设置",Keys.Control|Keys.Oemcomma,"settings");
-        Add(options,"检查更新",Keys.None,"checkUpdates");
-        Add(options,"退出登录",Keys.None,"logout");
+        Add(chat,Get("menu.addFriend"),Keys.Control|Keys.D,"addFriend");
+        Add(chat,Get("menu.newChat"),Keys.Control|Keys.N,"new");
+        Add(chat,Get("menu.openChatWindow"),Keys.Control|Keys.Alt|Keys.O,"openChatWindow");
+        chat.DropDownItems.Add(new ToolStripMenuItem(Get("menu.showMain"),null,(s,e)=>main.ActivateChat("focusChat")){ShortcutKeys=Keys.Control|Keys.Alt|Keys.M});
+        Add(chat,Get("menu.capture"),Keys.Control|Keys.Shift|Keys.A,"capture");
+        Add(chat,Get("menu.search"),Keys.Control|Keys.F,"search");
+        Add(options,Get("menu.profile"),Keys.None,"profile");
+        Add(options,Get("menu.settings"),Keys.Control|Keys.Oemcomma,"settings");
+        Add(options,Get("menu.checkUpdates"),Keys.None,"checkUpdates");
+        Add(options,Get("menu.logout"),Keys.None,"logout");
         menu.Items.Add(chat); menu.Items.Add(options); MainMenuStrip=menu;
         view=new WebView2{Dock=DockStyle.Fill};
         Controls.Add(view);Controls.Add(retry);Controls.Add(menu);
@@ -144,7 +145,8 @@ sealed class MyChatWindow : Form
         Shown+=async (s,e)=>{
             try{
                 var env=this==main
-                    ?await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyChat","WebData"))
+                    ?await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyChat","WebData"),
+                        new CoreWebView2EnvironmentOptions { Language=Get("webViewLanguage") })
                     :main.view.CoreWebView2.Environment;
                 if(IsDisposed)return;
                 await view.EnsureCoreWebView2Async(env);
@@ -167,10 +169,10 @@ sealed class MyChatWindow : Form
                 core.DocumentTitleChanged+=(sender,ev)=>Text=core.DocumentTitle;
                 core.Navigate(startUrl);
             }catch(WebView2RuntimeNotFoundException){
-                if(MessageBox.Show("需要 Microsoft Edge WebView2 运行时。打开微软官方下载页吗？","MyChat",MessageBoxButtons.YesNo)==DialogResult.Yes)
+                if(MessageBox.Show(Get("requireWebView"),"MyChat",MessageBoxButtons.YesNo)==DialogResult.Yes)
                     Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/");
                 Close();
-            }catch(Exception ex){if(!IsDisposed){MessageBox.Show(ex.Message,"无法启动 MyChat");Close();}}
+            }catch(Exception ex){if(!IsDisposed){MessageBox.Show(ex.Message,Get("startFailed"));Close();}}
         };
     }
     [STAThread] static void Main(){

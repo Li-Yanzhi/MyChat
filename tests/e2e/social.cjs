@@ -50,6 +50,26 @@ async function main(){
   const a=await account('a','春晓',1160),b=await account('b','小北',1030),c=await account('c','明月',1020),d=await account('d','星辰',390);
   await Promise.all(pages.map(p=>p.goto(url)));
   await a.click('#rail [data-do=profile]');
+  const gallery=a.locator('.avatars:not([hidden])');
+  const portraits=new Set();
+  for(const group of ['日常','职业']){
+    await a.click(`[data-do=avatarGroup][data-id="${group}"]`);
+    const images=await gallery.locator('img').evaluateAll(imgs=>Promise.all(imgs.map(async img=>{
+      await img.decode();return img.src;
+    })));
+    assert.equal(images.length,25);
+    images.forEach(url=>portraits.add(url));
+  }
+  assert.equal(portraits.size,50);
+  await gallery.locator('[data-id=p50]').click();
+  assert.equal(await a.getAttribute('#avatarPreview img','src'),'/art/p50.webp');
+  await ok(a);
+  await a.waitForSelector('#rail img[src="/art/p50.webp"]');
+  await a.click('#rail [data-do=profile]');
+  assert.equal(await gallery.locator('[aria-pressed=true]').getAttribute('data-id'),'p50');
+  await a.click('[data-do=avatarGroup][data-id="经典"]');
+  await gallery.locator('[data-id=a16]').click();
+  assert.equal(await a.getAttribute('#avatarPreview img','src'),'/art/a16.svg');
   await a.fill('#region','上海');await a.selectOption('#gender','其他');
   const buffer=await a.locator('.profileHero').screenshot();
   await act(a,'customAvatar');await a.setInputFiles('#picker',{name:'avatar.png',mimeType:'image/png',buffer});

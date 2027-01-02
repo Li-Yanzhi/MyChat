@@ -13,7 +13,13 @@
 .replyMsg{top:61%;left:auto;right:10%}.replyMsg span{background:#abf68d;border-radius:14px 2px 14px 14px}
 .loginPane{display:flex;align-items:center;padding:40px 12%;color-scheme:light}
 .loginInside{width:100%;max-width:390px;margin:auto}
-.authModes{display:flex;gap:30px;margin-bottom:23px}
+.authModes{display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap;margin-bottom:23px}
+.authModes select{margin-left:auto}
+:lang(en) .authModes button{font-size:19px}
+:lang(en) .scenery h1{font-size:clamp(33px,3.4vw,46px)}
+:lang(en) .downloadList{flex-wrap:wrap}
+:lang(en) .downloadList a{flex-basis:138px}
+:lang(en) .authSubmit{height:auto;min-height:46px;padding:6px}
 .authModes button{font-size:23px;font-weight:600;color:#88918f;position:relative;cursor:pointer;padding-bottom:8px}
 .authModes .chosen{color:#1a2726}
 .authModes .chosen:after{content:"";position:absolute;bottom:0;left:2px;right:2px;height:3px;background:#0cb878;border-radius:4px}
@@ -26,6 +32,7 @@
 .securityNote,.alternates{font-size:12px;text-align:center;color:#737f7d;margin-top:13px}
 .downloadTitle{display:flex;align-items:center;gap:12px;font-size:13px;color:#757e7c;margin:31px 0 15px}
 .downloadTitle:before,.downloadTitle:after{content:"";border-top:1px solid #e8ecec;flex:1}
+.downloadTitle a{color:inherit;text-underline-offset:3px}
 .downloadList{display:flex;gap:12px}
 .downloadList a{flex:1;display:flex;align-items:center;gap:10px;padding:11px;border-radius:10px;border:1px solid #dce4e2;color:inherit;text-decoration:none;font-size:14px;font-weight:550}
 .downloadList a:hover{background:#0db8720c;border-color:#0ab775}

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+
+  <data name="zh.menu.chat"><value>聊天(&amp;C)</value></data>
+  <data name="en.menu.chat"><value>&amp;Chat</value></data>
+  <data name="zh.menu.options"><value>设置(&amp;S)</value></data>
+  <data name="en.menu.options"><value>&amp;Settings</value></data>
+  <data name="zh.menu.addFriend"><value>添加好友</value></data>
+  <data name="en.menu.addFriend"><value>Add Friend</value></data>
+  <data name="zh.menu.newChat"><value>发起聊天</value></data>
+  <data name="en.menu.newChat"><value>New Chat</value></data>
+  <data name="zh.menu.openChatWindow"><value>在独立窗口打开</value></data>
+  <data name="en.menu.openChatWindow"><value>Open in New Window</value></data>
+  <data name="zh.menu.showMain"><value>显示主窗口</value></data>
+  <data name="en.menu.showMain"><value>Show Main Window</value></data>
+  <data name="zh.menu.capture"><value>截图</value></data>
+  <data name="en.menu.capture"><value>Take Screenshot</value></data>
+  <data name="zh.menu.search"><value>搜索</value></data>
+  <data name="en.menu.search"><value>Search</value></data>
+  <data name="zh.menu.profile"><value>个人信息</value></data>
+  <data name="en.menu.profile"><value>Profile</value></data>
+  <data name="zh.menu.settings"><value>设置</value></data>
+  <data name="en.menu.settings"><value>Settings</value></data>
+  <data name="zh.menu.checkUpdates"><value>检查更新</value></data>
+  <data name="en.menu.checkUpdates"><value>Check for Updates</value></data>
+  <data name="zh.menu.logout"><value>退出登录</value></data>
+  <data name="en.menu.logout"><value>Sign Out</value></data>
+
+  <data name="zh.webViewLanguage"><value>zh-CN</value></data>
+  <data name="en.webViewLanguage"><value>en-US</value></data>
+  <data name="zh.reconnect"><value>重新连接 MyChat</value></data>
+  <data name="en.reconnect"><value>Reconnect to MyChat</value></data>
+  <data name="zh.requireWebView"><value>需要 Microsoft Edge WebView2 运行时。打开微软官方下载页吗？</value></data>
+  <data name="en.requireWebView"><value>MyChat requires the Microsoft Edge WebView2 Runtime. Open the Microsoft download page?</value></data>
+  <data name="zh.startFailed"><value>无法启动 MyChat</value></data>
+  <data name="en.startFailed"><value>Unable to start MyChat</value></data>
+  <data name="zh.capture.tooLarge"><value>截图超过 10 MB，请缩小选区后重试。</value></data>
+  <data name="en.capture.tooLarge"><value>The screenshot exceeds 10 MB. Select a smaller area and try again.</value></data>
+  <data name="zh.capture.hint"><value>拖动选择截图区域    Esc 取消</value></data>
+  <data name="en.capture.hint"><value>Drag to select an area    Esc to cancel</value></data>
+
+  <data name="zh.setup.close"><value>请先关闭 MyChat</value></data>
+  <data name="en.setup.close"><value>Close MyChat first.</value></data>
+  <data name="zh.setup.install"><value>将 MyChat 安装到当前用户目录并创建开始菜单快捷方式？</value></data>
+  <data name="en.setup.install"><value>Install MyChat for the current user and create a Start menu shortcut?</value></data>
+  <data name="zh.setup.uninstall"><value>卸载 MyChat？保留个人资料与云端账号。</value></data>
+  <data name="en.setup.uninstall"><value>Uninstall MyChat? Your profile and cloud account will be kept.</value></data>
+  <data name="zh.setup.uninstalled"><value>MyChat 已卸载。安装维护工具和用户资料保留在本机。</value></data>
+  <data name="en.setup.uninstalled"><value>MyChat has been uninstalled. The setup tool and your profile remain on this computer.</value></data>
+  <data name="zh.setup.launch"><value>安装完成。现在打开 MyChat 吗？</value></data>
+  <data name="en.setup.launch"><value>Installation complete. Open MyChat now?</value></data>
+  <data name="zh.setup.retry"><value>请先关闭 MyChat 后重试。</value></data>
+  <data name="en.setup.retry"><value>Close MyChat and try again.</value></data>
+</root>

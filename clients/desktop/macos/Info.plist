@@ -16,7 +16,7 @@
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSMicrophoneUsageDescription</key><string>用麦克风录制你要发送的语音消息。</string>
+  <key>NSMicrophoneUsageDescription</key><string>用麦克风录制语音消息和进行通话。</string>
   <key>NSCameraUsageDescription</key><string>当你发起或接听视频通话时使用摄像头。</string>
   <key>NSScreenCaptureUsageDescription</key><string>选取一块屏幕区域，将截图添加到聊天草稿。</string>
   <key>NSHumanReadableCopyright</key><string>MyChat · 独立聊天应用</string>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyChat · 和朋友，聊到日落</title>
+  <meta name="description" content="MyChat 是可自行部署的聊天应用。和朋友群聊、分享照片和文件，或发起音视频通话，支持网页、Windows 和 macOS。">
+  <link rel="stylesheet" href="/website.css">
+  <link rel="stylesheet" href="/i18n.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/en-website.js"></script>
+  <script defer src="/icons.js"></script>
+  <script defer src="/website.js"></script>
+</head>
+<body>
+  <header data-i18n-static>
+    <a class="brand" href="/"><i data-icon="chat"></i>MyChat</a>
+    <nav aria-label="网站导航">
+      <a href="#features">功能介绍</a>
+      <a href="/download">客户端下载</a>
+      <a href="/deploy">自行部署</a>
+    </nav>
+    <span data-language-picker></span>
+    <a class="login" href="/login">登录<i data-icon="right"></i></a>
+  </header>
+  <main data-i18n-static>
+    <section class="hero">
+      <div>
+        <h1>和朋友，<br><em>聊到日落。</em></h1>
+        <p>从一句问候，到一场视频聚会。用 MyChat 分享照片、交换文件，和朋友一起决定周末去哪儿。</p>
+        <div class="actions">
+          <a class="button" href="/login"><i data-icon="chat"></i>登录网页版</a>
+          <a class="button secondary" href="/download"><i data-icon="download"></i>下载客户端</a>
+        </div>
+      </div>
+      <div class="scene" aria-hidden="true">
+        <img class="coast" src="/art/coast.svg" alt="">
+        <div class="bubble"><img src="/art/a2.svg" alt="">周末去海边看日落吧！</div>
+        <div class="bubble reply">好呀，老地方见！<img src="/art/a1.svg" alt=""><i data-icon="heart"></i></div>
+      </div>
+    </section>
+    <section id="features">
+      <h2>一起聊天，也一起做计划</h2>
+      <div class="features">
+        <article><i data-icon="contacts"></i><h3>好友与群聊</h3><p>扫码加好友，在群里发起投票。用楼中楼回复，让每个话题都有下文。</p></article>
+        <article><i data-icon="mic"></i><h3>语音与视频</h3><p>发一条语音，拨一次视频电话，或邀请群成员加入会议，一起聊聊。</p></article>
+        <article><i data-icon="folder"></i><h3>文件中心</h3><p>按类型找回照片、视频和文档，在线预览文件，或把旅行照片打包下载。</p></article>
+        <article><i data-icon="history"></i><h3>定时发送与提醒</h3><p>提前写好生日祝福，定时发出。来不及处理的消息，可以设置稍后提醒。</p></article>
+        <article><i data-icon="transfer"></i><h3>多端同步</h3><p>在网页、Windows 和 macOS 之间同步消息和草稿。断网时写下的消息，重连后继续发送。</p></article>
+        <article><i data-icon="globe"></i><h3>自己的服务器</h3><p>用自己的域名搭建站点，管理注册邀请和存储配额。<a href="/deploy">查看部署指南 →</a></p></article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

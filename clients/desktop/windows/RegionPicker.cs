@@ -42,7 +42,7 @@ sealed class RegionPicker : Form {
                 using(var stream=new MemoryStream()){
                     part.Save(stream,ImageFormat.Png);
                     if(stream.Length>10*1024*1024){
-                        MessageBox.Show("截图超过 10 MB，请缩小选区后重试。","MyChat");
+                        MessageBox.Show(NativeStrings.Get("capture.tooLarge"),"MyChat");
                         DialogResult=DialogResult.Cancel;return;
                     }
                     DataUrl="data:image/png;base64,"+Convert.ToBase64String(stream.ToArray());
@@ -64,7 +64,7 @@ sealed class RegionPicker : Form {
             using(var pen=new Pen(Color.SpringGreen,2))g.DrawRectangle(pen,selection);
         }else{
             var area=RectangleToClient(Screen.FromPoint(Cursor.Position).Bounds);
-            TextRenderer.DrawText(g,"拖动选择截图区域    Esc 取消",SystemFonts.MessageBoxFont,area,Color.White,
+            TextRenderer.DrawText(g,NativeStrings.Get("capture.hint"),SystemFonts.MessageBoxFont,area,Color.White,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
         }
     }

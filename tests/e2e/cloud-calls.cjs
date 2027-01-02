@@ -39,7 +39,7 @@ async function post(p,action,data){
   return res.json();
 }
 async function page(suffix){
-  const p=await browser.newPage();
+  const p=await browser.newPage({locale:'zh-CN'});
   pages.push(p);
   p.setDefaultTimeout(30000);
   p.on('pageerror',e=>errors.push(e.message));

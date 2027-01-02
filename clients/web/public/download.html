@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>客户端下载 · MyChat</title>
+  <link rel="stylesheet" href="/website.css">
+  <link rel="stylesheet" href="/i18n.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/en-website.js"></script>
+  <script defer src="/icons.js"></script>
+  <script defer src="/downloads.js"></script>
+  <script defer src="/website.js"></script>
+</head>
+<body>
+  <header data-i18n-static>
+    <a class="brand" href="/"><i data-icon="chat"></i>MyChat</a>
+    <nav aria-label="网站导航">
+      <a href="/landing.html#features">功能介绍</a>
+      <a href="/download" aria-current="page">客户端下载</a>
+      <a href="/deploy">自行部署</a>
+    </nav>
+    <span data-language-picker></span>
+    <a class="login" href="/login">登录<i data-icon="right"></i></a>
+  </header>
+  <main class="downloadPage" data-i18n-static>
+    <h1>下载 MyChat</h1>
+    <p>桌面客户端连接本站，使用和网页版相同的账号登录。</p>
+    <section id="packages" aria-label="桌面客户端">
+      <noscript>请启用 JavaScript 查看下载链接。</noscript>
+    </section>
+    <p class="webOnly">本站暂未提供桌面安装包，请使用网页版。</p>
+    <div class="requirements">
+      <h2>安装前须知</h2>
+      <p><strong>Windows</strong>　下载 EXE 安装器或解压便携版 ZIP，需要 .NET Framework 4.8 和 WebView2。</p>
+      <p><strong>macOS</strong>　适用于 Apple 芯片。打开 DMG 或解压 ZIP，将 MyChat 拖入「应用程序」。</p>
+      <p><strong>文件校验</strong>　下载校验值清单，确认安装包的 SHA-256 与清单中同名文件的值相同。</p>
+    </div>
+    <a class="button secondary" href="/login"><i data-icon="globe"></i>登录网页版</a>
+  </main>
+</body>
+</html>

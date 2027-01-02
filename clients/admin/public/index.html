@@ -4,17 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MyChat 管理后台</title>
+  <link rel="stylesheet" href="/i18n.css">
   <link rel="stylesheet" href="/admin/admin.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/en-errors.js"></script>
+  <script defer src="/admin/en-admin.js"></script>
   <script defer src="/admin/admin.js"></script>
 </head>
 <body>
-  <main>
+  <main data-i18n-static>
     <header>
       <div>
         <p class="eyebrow">MYCHAT · 单实例运维 · <span id="role"></span></p>
         <h1>管理后台</h1>
       </div>
-      <a href="/">返回聊天</a>
+      <div class="toolbar">
+        <span data-language-picker></span>
+        <a href="/">返回聊天</a>
+      </div>
     </header>
     <nav aria-label="后台导航">
       <a href="#service-heading">概览</a><a href="#history-heading">资源历史</a>

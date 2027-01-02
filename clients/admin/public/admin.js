@@ -1,14 +1,14 @@
 'use strict';
 
 const byId=id=>document.getElementById(id);
-const number=new Intl.NumberFormat('zh-CN');
-const decimal=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1});
-const time=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'medium'});
-const typeNames={text:'文本',image:'图片',video:'视频',voice:'语音',file:'文件',sealed:'加密消息',poll:'投票',
-  points:'积分',revoked:'已撤回',unknown:'未知'};
-const actionNames={disable:'停用账号',enable:'启用账号',signout:'退出所有设备',access:'角色与配额',
-  settings:'站点设置',invite:'生成邀请码',revoke:'撤销邀请码',redeem:'使用邀请码'};
-const roleNames={admin:'管理员',moderator:'用户管理人员',monitor:'监控员',user:'普通用户'};
+const number=new Intl.NumberFormat(MyChatI18n.locale);
+const decimal=new Intl.NumberFormat(MyChatI18n.locale,{maximumFractionDigits:1});
+const time=new Intl.DateTimeFormat(MyChatI18n.locale,{dateStyle:'short',timeStyle:'medium'});
+const typeNames={text:tr('文本'),image:tr('图片'),video:tr('视频'),voice:tr('语音'),file:tr('文件'),
+  sealed:tr('加密消息'),poll:tr('投票'),bundle:tr('聊天记录'),points:tr('积分'),revoked:tr('已撤回'),unknown:tr('未知')};
+const actionNames={disable:tr('停用账号'),enable:tr('启用账号'),signout:tr('退出所有设备'),access:tr('角色与配额'),
+  settings:tr('站点设置'),invite:tr('生成邀请码'),revoke:tr('撤销邀请码'),redeem:tr('使用邀请码')};
+const roleNames={admin:tr('管理员'),moderator:tr('用户管理人员'),monitor:tr('监控员'),user:tr('普通用户')};
 const MiB=1024*1024;
 let users=[],events=[],samples=[],role='',settingsDirty=false,refreshing=false,acting=false,accessLost=false,actionVersion=0;
 
@@ -26,7 +26,33 @@ function bytes(value){
 }
 
 function uptime(seconds){
-  return `${number.format(Math.floor(seconds/86400))} 天 ${Math.floor(seconds/3600)%24} 小时 ${Math.floor(seconds/60)%60} 分 ${Math.floor(seconds)%60} 秒`;
+  return tr('{0} 天 {1} 小时 {2} 分 {3} 秒',number.format(Math.floor(seconds/86400)),
+    Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,Math.floor(seconds)%60);
+}
+
+// The server stores monitoring alerts and audit details as Chinese text, including past samples.
+function alertText(alerts){
+  return alerts.map(text=>{
+    let match;
+    if((match=text.match(/^进程 CPU 已达 (\d+)%$/)))return tr('进程 CPU 已达 {0}%',match[1]);
+    if((match=text.match(/^数据卷可用空间不超过 (\d+)%$/)))return tr('数据卷可用空间不超过 {0}%',match[1]);
+    if((match=text.match(/^上个采样周期有 (\d+) 次 HTTP 5xx$/)))return tr('上个采样周期有 {0} 次 HTTP 5xx',match[1]);
+    return tr(text);
+  }).join(MyChatI18n.locale==='en'?'; ':'；');
+}
+
+function auditDetail(detail){
+  if(!detail)return '';
+  return detail.split('，').map(text=>{
+    let match;
+    if((match=text.match(/^撤销会话 (\d+)$/)))return tr('撤销会话 {0}',match[1]);
+    if((match=text.match(/^默认配额 (\d+) B$/)))return tr('默认配额 {0} B',match[1]);
+    if((match=text.match(/^CPU (\d+)% \/ 磁盘可用 (\d+)%$/)))return tr('CPU {0}% / 磁盘可用 {1}%',match[1],match[2]);
+    if((match=text.match(/^角色 (user|monitor|moderator)$/)))return tr('角色 {0}',roleNames[match[1]]);
+    if((match=text.match(/^配额 (\d+) B$/)))return tr('配额 {0} B',match[1]);
+    if((match=text.match(/^(\d+) 次 \/ (\d+) 小时$/)))return tr('{0} 次 / {1} 小时',match[1],match[2]);
+    return tr(text);
+  }).join(MyChatI18n.locale==='en'?', ':'，');
 }
 
 async function api(path,body){
@@ -44,7 +70,7 @@ async function api(path,body){
       for(const el of document.querySelectorAll('[data-admin],[data-accounts]'))el.hidden=true;
     }
     const data=response.headers.get('content-type')?.includes('application/json')?await response.json():null;
-    throw new Error(data?.error||`请求失败 (${response.status})`);
+    throw new Error(data?.error?tr(data.error):tr('请求失败 ({0})',response.status));
   }
   return response.json();
 }
@@ -52,7 +78,7 @@ async function api(path,body){
 function cards(id,entries){
   byId(id).replaceChildren(...entries.map(([key,value])=>{
     const card=node('div');
-    card.append(node('dt',key),node('dd',value));
+    card.append(node('dt',tr(key)),node('dd',value));
     return card;
   }));
 }
@@ -69,22 +95,22 @@ function rows(id,entries,columns){
 function showStatus({status,version,runtime,traffic,application,alerts}){
   const {operatingSystem,framework,logicalProcessors,cpuPercent,workingSetBytes,managedMemoryBytes,
     diskAvailableBytes,diskTotalBytes,uptimeSeconds,sampledAt}=runtime;
-  const serviceState=status==='ok'?'运行中':status==='storage-write-stopped'?'降级：数据库写入已停止':'维护中';
+  const serviceState=status==='ok'?tr('运行中'):status==='storage-write-stopped'?tr('降级：数据库写入已停止'):tr('维护中');
   byId('alerts').hidden=!alerts.length;
-  byId('alerts').textContent=alerts.length?'服务器告警 · '+alerts.join('；'):'';
-  const disk=diskAvailableBytes==null||diskTotalBytes==null?'不可用':`${bytes(diskAvailableBytes)} / ${bytes(diskTotalBytes)}`;
+  byId('alerts').textContent=alerts.length?tr('服务器告警 · {0}',alertText(alerts)):'';
+  const disk=diskAvailableBytes==null||diskTotalBytes==null?tr('不可用'):`${bytes(diskAvailableBytes)} / ${bytes(diskTotalBytes)}`;
   cards('service',[
     ['服务状态',`${serviceState} · v${version}`],['已运行',uptime(uptimeSeconds)],
     ['系统与运行时',`${operatingSystem} · ${framework}`],['可用逻辑处理器',number.format(logicalProcessors)],
     ['进程 CPU',`${decimal.format(cpuPercent)}%`],['进程内存',bytes(workingSetBytes)],
-    ['托管内存',framework==='Rust'?'不适用':bytes(managedMemoryBytes)],['数据卷可用 / 总量',disk],
+    ['托管内存',framework==='Rust'?tr('不适用'):bytes(managedMemoryBytes)],['数据卷可用 / 总量',disk],
     ['已完成请求',number.format(traffic.completedRequests)],['进行中请求',number.format(traffic.inFlightRequests)],
     ['HTTP 5xx',number.format(traffic.serverErrors)],
-    ['平均请求耗时',traffic.timedRequests?`${decimal.format(traffic.averageRequestMs)} ms`:'暂无样本']
+    ['平均请求耗时',traffic.timedRequests?`${decimal.format(traffic.averageRequestMs)} ms`:tr('暂无样本')]
   ]);
   cards('application',[
     ['注册账号',number.format(application.accounts)],['近期在线',number.format(application.onlineAccounts)],
-    ['停用账号',number.format(application.blockedAccounts)],['会话记录',number.format(application.conversations)],
+    ['已停用账号',number.format(application.blockedAccounts)],['会话记录',number.format(application.conversations)],
     ['消息记录',number.format(application.messages)],['含附件的消息',number.format(application.messagesWithAttachments)],
     ['已登记附件',number.format(application.attachments)],['附件总大小',bytes(application.attachmentBytes)]
   ]);
@@ -93,9 +119,10 @@ function showStatus({status,version,runtime,traffic,application,alerts}){
     .map(([kind,count])=>[Object.hasOwn(typeNames,kind)?typeNames[kind]:kind,number.format(count)]);
   const attachments=Object.entries(application.attachmentsByType).sort((a,b)=>b[1].count-a[1].count)
     .map(([kind,item])=>[Object.hasOwn(typeNames,kind)?typeNames[kind]:kind,number.format(item.count),bytes(item.bytes)]);
-  rows('messages',messages.length?messages:[['暂无消息记录']],2);
-  rows('attachments',attachments.length?attachments:[['暂无附件记录']],3);
-  byId('refresh-status').textContent=`进程采样 ${time.format(new Date(sampledAt))} · 应用采样 ${time.format(new Date(application.sampledAt))} · 每 15 秒刷新`;
+  rows('messages',messages.length?messages:[[tr('暂无消息记录')]],2);
+  rows('attachments',attachments.length?attachments:[[tr('暂无附件记录')]],3);
+  byId('refresh-status').textContent=tr('进程采样 {0} · 应用采样 {1} · 每 15 秒刷新',
+    time.format(new Date(sampledAt)),time.format(new Date(application.sampledAt)));
 }
 
 function showHistory(){
@@ -103,7 +130,8 @@ function showHistory(){
   const points=samples.filter(item=>Date.parse(item.sampledAt)>=cutoff);
   const stamp=item=>time.format(new Date(item.sampledAt));
   byId('history-summary').textContent=points.length?
-    `${stamp(points[0])} — ${stamp(points.at(-1))} · ${points.length} 次采样 · ${points.filter(p=>p.alerts.length).length} 次有告警`:'暂无采样';
+    tr('{0} — {1} · {2} 次采样 · {3} 次有告警',stamp(points[0]),stamp(points.at(-1)),
+      number.format(points.length),number.format(points.filter(p=>p.alerts.length).length)):tr('暂无采样');
   const percent=n=>decimal.format(n)+'%';
   const metrics=[
     ['CPU 峰值',p=>p.cpuPercent,percent,100],
@@ -113,7 +141,7 @@ function showHistory(){
   byId('charts').replaceChildren(...metrics.map(([name,read,format,ceiling])=>{
     const values=points.map(read).filter(Number.isFinite);
     const peak=Math.max(...values,0),max=ceiling||peak||1;
-    const card=node('div',name+' · '+(values.length?format(peak):'不可用'));
+    const card=node('div',tr(name)+' · '+(values.length?format(peak):tr('不可用')));
     const canvas=node('canvas');
     canvas.setAttribute('aria-hidden','true');
     canvas.width=600;canvas.height=130;
@@ -129,13 +157,13 @@ function showHistory(){
     return card;
   }));
   rows('history',points.length?points.reverse().map(p=>[stamp(p),percent(p.cpuPercent),bytes(p.workingSetBytes),
-    p.diskAvailableBytes==null?'不可用':bytes(p.diskAvailableBytes),`${p.requests} / ${p.serverErrors}`,p.alerts.join('；')||'—']):[['暂无采样']],6);
+    p.diskAvailableBytes==null?tr('不可用'):bytes(p.diskAvailableBytes),`${p.requests} / ${p.serverErrors}`,alertText(p.alerts)||'—']):[[tr('暂无采样')]],6);
 }
 
 function showUsers(){
   const query=byId('search').value.trim().toLowerCase();
   const displayed=users.filter(user=>!query||[user.id,user.handle,user.name].some(value=>value.toLowerCase().includes(query)));
-  if(!displayed.length){rows('users',[['没有符合条件的账号']],6);return}
+  if(!displayed.length){rows('users',[[tr('没有符合条件的账号')]],6);return}
   byId('users').replaceChildren(...displayed.map(user=>{
     const row=node('tr');
     const account=node('td',user.handle);
@@ -143,19 +171,19 @@ function showUsers(){
     const controls=node('td');
     const actions=user.blocked?['enable']:['disable','signout'];
     if(role==='admin')actions.push('access');
-    if(user.administrator||role!=='admin'&&user.role!=='user')controls.textContent='受保护';
+    if(user.administrator||role!=='admin'&&user.role!=='user')controls.textContent=tr('受保护');
     else for(const action of actions){
       const button=node('button',actionNames[action]);
       button.type='button';
       button.disabled=acting;
-      button.setAttribute('aria-label',`${actionNames[action]}：${user.handle}`);
+      button.setAttribute('aria-label',tr('{0}：{1}',actionNames[action],user.handle));
       button.addEventListener('click',()=>action==='access'?editAccess(user):manageUser(user,action));
       controls.append(button);
     }
-    const usage=node('td',`${bytes(user.usedBytes)} / ${user.quotaBytes?bytes(user.quotaBytes):'不限'}`);
-    if(user.inheritQuota)usage.append(node('small','站点默认'));
+    const usage=node('td',`${bytes(user.usedBytes)} / ${user.quotaBytes?bytes(user.quotaBytes):tr('不限')}`);
+    if(user.inheritQuota)usage.append(node('small',tr('站点默认')));
     if(user.quotaBytes&&user.usedBytes>=user.quotaBytes)usage.className='warning';
-    row.append(account,node('td',user.name),node('td',`${user.blocked?'已停用':user.online?'在线':'离线'} · ${roleNames[user.role]}`),
+    row.append(account,node('td',user.name),node('td',`${user.blocked?tr('已停用'):user.online?tr('在线'):tr('离线')} · ${roleNames[user.role]}`),
       node('td',number.format(user.activeSessions)),usage,controls);
     return row;
   }));
@@ -177,15 +205,15 @@ function showSettings(settings){
 }
 
 function showInvitations(list){
-  if(!list.length){rows('invitations',[['尚未发放邀请码']],4);return}
+  if(!list.length){rows('invitations',[[tr('尚未发放邀请码')]],4);return}
   byId('invitations').replaceChildren(...list.reverse().map(item=>{
     const row=node('tr'),controls=node('td');
     const expired=Date.parse(item.expiresAt)<=Date.now();
-    if(expired||!item.remaining)controls.textContent=expired?'已过期':'已用完';
+    if(expired||!item.remaining)controls.textContent=expired?tr('已过期'):tr('已用完');
     else{
-      const button=node('button','撤销');
+      const button=node('button',tr('撤销'));
       button.addEventListener('click',()=>{
-        if(confirm(`确认撤销 ${item.id}？`))change('invitations/revoke',{id:item.id},hideCode);
+        if(confirm(tr('确认撤销 {0}？',item.id)))change('invitations/revoke',{id:item.id},hideCode);
       });
       controls.append(button);
     }
@@ -200,9 +228,9 @@ function showAudit(){
   const account=id=>names.has(id)?`${names.get(id)} · ${id}`:id;
   const query=byId('audit-search').value.trim().toLowerCase();
   const entries=events.map(event=>[time.format(new Date(event.at)),account(event.actor),
-    actionNames[event.action]||event.action,account(event.target),event.detail])
+    actionNames[event.action]||event.action,account(event.target),auditDetail(event.detail)])
     .filter(row=>!query||row.join(' ').toLowerCase().includes(query));
-  rows('audit',entries.length?entries:[['没有符合条件的记录']],5);
+  rows('audit',entries.length?entries:[[tr('没有符合条件的记录')]],5);
 }
 
 async function refresh(){
@@ -241,7 +269,7 @@ async function refresh(){
     }
   }catch(error){
     showError(error);
-    byId('refresh-status').textContent=accessLost?'无权访问或登录已失效':'部分数据刷新失败，已有数据可能过期';
+    byId('refresh-status').textContent=accessLost?tr('无权访问或登录已失效'):tr('部分数据刷新失败，已有数据可能过期');
   }finally{
     refreshing=false;
     byId('refresh').disabled=accessLost;
@@ -272,14 +300,14 @@ async function change(path,body,done){
 }
 
 function manageUser(user,action){
-  if(!window.confirm(`确认${actionNames[action]}：${user.handle}？`))return;
+  if(!window.confirm(tr('确认{0}：{1}？',actionNames[action],user.handle)))return;
   change('users/action',{id:user.id,action},()=>{
-    byId('action-status').textContent=`已${actionNames[action]}：${user.handle}`;
+    byId('action-status').textContent=tr('已{0}：{1}',actionNames[action],user.handle);
   });
 }
 
 function editAccess(user){
-  byId('access-title').textContent='角色与配额 · '+user.handle;
+  byId('access-title').textContent=tr('角色与配额')+' · '+user.handle;
   byId('account-role').value=user.role;
   byId('quota').value=user.inheritQuota?'':user.quotaBytes/MiB;
   byId('edit-access').onsubmit=event=>{
@@ -288,7 +316,7 @@ function editAccess(user){
     byId('access').close();
     change('users/access',{id:user.id,role:byId('account-role').value,
       ...(quota===''?{inheritQuota:true}:{quotaBytes:Math.round(Number(quota)*MiB)})},()=>{
-      byId('action-status').textContent='已更新角色与配额：'+user.handle;
+      byId('action-status').textContent=tr('已更新角色与配额：{0}',user.handle);
     });
   };
   byId('access').showModal();
@@ -301,11 +329,11 @@ function hideCode(){
 
 byId('settings').addEventListener('input',()=>{
   settingsDirty=true;
-  byId('settings-status').textContent='尚未保存';
+  byId('settings-status').textContent=tr('尚未保存');
 });
 byId('settings').addEventListener('submit',event=>{
   event.preventDefault();
-  if(byId('maintenance').checked&&!confirm('维护模式会暂停非管理员的访问，确认继续？'))return;
+  if(byId('maintenance').checked&&!confirm(tr('维护模式会暂停非管理员的访问，确认继续？')))return;
   const settings={};
   for(const field of event.target.elements){
     if(!field.id)continue;
@@ -314,7 +342,7 @@ byId('settings').addEventListener('submit',event=>{
   settings.defaultQuotaBytes=Math.round(settings.defaultQuotaBytes*MiB);
   change('settings',settings,()=>{
     settingsDirty=false;
-    byId('settings-status').textContent='站点设置已保存';
+    byId('settings-status').textContent=tr('站点设置已保存');
   });
 });
 byId('issue').addEventListener('submit',event=>{
@@ -331,5 +359,9 @@ byId('range').addEventListener('change',showHistory);
 byId('audit-search').addEventListener('input',showAudit);
 byId('search').addEventListener('input',showUsers);
 byId('refresh').addEventListener('click',refresh);
-setInterval(()=>{if(!document.hidden)refresh()},15000);
-refresh();
+MyChatI18n.beforeChange=()=>!acting&&((!settingsDirty&&byId('issued').hidden)||
+  confirm(tr('切换语言将重新加载页面，未保存的更改和新邀请码将不再显示。继续吗？')));
+document.addEventListener('DOMContentLoaded',()=>{
+  setInterval(()=>{if(!document.hidden)refresh()},15000);
+  refresh();
+});

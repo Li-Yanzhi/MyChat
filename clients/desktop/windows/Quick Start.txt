@@ -1,0 +1,23 @@
+MyChat · Windows
+
+Run MyChat-Setup-x64.exe to install MyChat for the current user. If you downloaded the portable ZIP instead, extract all files to one folder and open MyChat.exe. Keep the DLLs next to the app. MyChat requires the Microsoft Edge WebView2 Runtime.
+
+Sign in with a cloud account or create one. Use Chat > Add Friend to add a contact. Press Ctrl+Alt+O to open the current chat in its own window. Answer calls in the main window.
+
+While MyChat is running, press Ctrl+Alt+M to show the main window, Ctrl+Alt+F to search, or Ctrl+Alt+J to take a screenshot. You can also use the Chat menu. Drag to select an area or press Esc to cancel. Check the screenshot and recipient before sending.
+
+Choose Settings > Check for Updates to check for a new version. Close separate chat windows before restarting to install the update.
+
+Native menus and dialogs follow the system language. You can change the language of the chat interface separately.
+
+MyChat · Windows 快速上手
+
+运行 MyChat-Setup-x64.exe 为当前用户安装 MyChat。若下载的是便携版 ZIP，请将全部文件解压到同一文件夹，打开 MyChat.exe，并保留同目录中的 DLL 文件。MyChat 需要 Microsoft Edge WebView2 运行时。
+
+注册或登录云端账号。通过「聊天」菜单中的「添加好友」添加联系人。按 Ctrl+Alt+O 在独立窗口打开当前聊天。来电在主窗口接听。
+
+应用运行时，按 Ctrl+Alt+M 显示主窗口、Ctrl+Alt+F 搜索、Ctrl+Alt+J 截图，也可使用「聊天」菜单。截图时拖动框选区域，按 Esc 可取消。发送前请核对截图与收件人。
+
+通过「设置」菜单中的「检查更新」查看新版本。重启并安装更新前请关闭独立聊天窗口。
+
+原生菜单和对话框跟随系统语言。聊天界面的语言可单独切换。

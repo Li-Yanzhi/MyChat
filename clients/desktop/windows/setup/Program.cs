@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using static NativeStrings;
 
 static class Setup {
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MyChatDesktop";
@@ -20,7 +21,7 @@ static class Setup {
             target=parent.MainModule.FileName;
             if(!Path.GetFileName(target).Equals("MyChat.exe",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
             using(var signal=System.Threading.EventWaitHandle.OpenExisting("MyChatUpdate-"+Path.GetFileNameWithoutExtension(Application.ExecutablePath)))signal.Set();
-            if(!parent.WaitForExit(30000))throw new IOException("请先关闭 MyChat");
+            if(!parent.WaitForExit(30000))throw new IOException(Get("setup.close"));
         }
         string root=Path.GetDirectoryName(target);
         string stage=Path.Combine(root,".update-"+Guid.NewGuid().ToString("N"));
@@ -67,7 +68,7 @@ static class Setup {
         bool remove=args.Length==1&&args[0]=="/uninstall";
         try{
             if(args.Length==2 && args[0]=="/update" && int.TryParse(args[1],out var pid)){Update(pid);return;}
-            if (!Confirm(remove?"卸载 MyChat？保留个人资料与云端账号。":"将 MyChat 安装到当前用户目录并创建开始菜单快捷方式？\n\n"+Dir))return;
+            if (!Confirm(remove?Get("setup.uninstall"):Get("setup.install")+"\n\n"+Dir))return;
             if(File.Exists(Exe)){using(File.Open(Exe,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}}
             if(!remove)Directory.CreateDirectory(Dir);
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("MyChat.zip"))
@@ -82,7 +83,7 @@ static class Setup {
             if(remove){
                 if(File.Exists(Link))File.Delete(Link);
                 Registry.CurrentUser.DeleteSubKeyTree(Key,false);
-                MessageBox.Show("MyChat 已卸载。安装维护工具和用户资料保留在本机。","MyChat");
+                MessageBox.Show(Get("setup.uninstalled"),"MyChat");
                 return;
             }
             if(!String.Equals(Application.ExecutablePath,Tool,StringComparison.OrdinalIgnoreCase)) File.Copy(Application.ExecutablePath,Tool,true);
@@ -95,7 +96,7 @@ static class Setup {
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             dynamic link=shell.CreateShortcut(Link);
             link.TargetPath=Exe;link.WorkingDirectory=Dir;link.IconLocation=Exe+",0";link.Save();
-            if(Confirm("安装完成。现在打开 MyChat 吗？"))Process.Start(Exe);
-        }catch(Exception ex){MessageBox.Show("请先关闭 MyChat 后重试。\n"+ex.Message,"MyChat",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            if(Confirm(Get("setup.launch")))Process.Start(Exe);
+        }catch(Exception ex){MessageBox.Show(Get("setup.retry")+"\n"+ex.Message,"MyChat",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
 }

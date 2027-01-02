@@ -56,11 +56,11 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
         finishTest(false, "FAIL WebKit navigation")
 #else
         let alert = NSAlert()
-        alert.messageText = "暂时无法连接 MyChat 云端"
-        alert.informativeText = "请检查网络连接后重试。"
-        alert.addButton(withTitle: "重试")
+        alert.messageText = String(localized: "connection.failed")
+        alert.informativeText = String(localized: "connection.hint")
+        alert.addButton(withTitle: String(localized: "button.retry"))
         let isMain = NSApp.delegate === self
-        alert.addButton(withTitle: isMain ? "退出" : "关闭窗口")
+        alert.addButton(withTitle: isMain ? String(localized: "button.quit") : String(localized: "menu.closeWindow"))
         alert.beginSheetModal(for: window) { [weak self] result in
             if result == .alertFirstButtonReturn { self?.loadHome() }
             else if isMain { NSApp.terminate(nil) }
@@ -76,7 +76,7 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = parameters.allowsDirectories
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.prompt = "选取"
+        panel.prompt = String(localized: "button.choose")
         panel.beginSheetModal(for: window) { result in
             completionHandler(result == .OK ? panel.urls : nil)
         }
@@ -86,7 +86,7 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: String(localized: "button.ok"))
         alert.beginSheetModal(for: window) { _ in completionHandler() }
     }
 
@@ -94,8 +94,8 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: "button.confirm"))
+        alert.addButton(withTitle: String(localized: "button.cancel"))
         alert.beginSheetModal(for: window) { result in completionHandler(result == .alertFirstButtonReturn) }
     }
 
@@ -107,8 +107,8 @@ extension Desktop: WKNavigationDelegate, WKUIDelegate {
         field.stringValue = defaultText ?? ""
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: "button.confirm"))
+        alert.addButton(withTitle: String(localized: "button.cancel"))
         alert.beginSheetModal(for: window) { result in
             completionHandler(result == .alertFirstButtonReturn ? field.stringValue : nil)
         }

@@ -30,7 +30,7 @@ async function api(page,action,data,status=200){
   return status===200?res.json():null;
 }
 async function account(name){
-  const page=await browser.newPage({viewport:{width:1100,height:760}});
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
   page.setDefaultTimeout(8000);
   page.on('pageerror',err=>errors.push(err.message));
   page.handle='files'+name;
@@ -95,6 +95,7 @@ async function main(){
   const pdfPath='file/'+pdf.id+'?preview=1';
   const preview=async file=>(await api(a,'file/'+file.id+'?preview=1')).text;
   assert.match(await preview(word),/会议 <img>/);assert.match(await preview(book),/金额\t125/);assert.match(await preview(slides),/幻灯片正文/);
+  assert.match((await api(a,'file/'+slides.id+'?preview=1&lang=en')).text,/Slide 1\n幻灯片正文/);
   await api(a,'file/'+invalid.id+'?preview=1',undefined,422);
   assert.equal((await a.request.get(url+'api/'+pdfPath)).headers()['content-type'],'application/pdf');
   await api(b,pdfPath,undefined,404);

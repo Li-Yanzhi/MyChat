@@ -67,3 +67,6 @@ button.ledgerRow:hover,.pointShortcuts button:hover{background:var(--hover)}
 .openGift{margin:7px 0 0;border-radius:50%;height:72px;width:72px;color:#844619;background:linear-gradient(130deg,#ffe4a5,#edb969);box-shadow:0 5px 10px #762e2638,inset 0 0 0 4px #ffdb97,inset 0 0 0 5px #9f653554;font-weight:600;font-size:28px}
 .openGift:hover{filter:brightness(1.06)}
 .openGift:active{transform:scale(.96)}
+:lang(en) .openGift{font-size:20px}
+:lang(en) .pointFoot{gap:6px}
+:lang(en) .pointShortcuts button{padding-inline:4px}

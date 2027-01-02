@@ -31,7 +31,7 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 | POST points | `{actor,chat,id,kind,amount,count,text?}` | 创建积分订单，返回服务器生成的消息 ID |
 | POST settle | `{actor,chat,id,kind}` | 领取、支付、拒绝或取消，返回订单 ID |
 | POST signal | `{to,call,type,data?}` | 一对一通话信令，最多 100 KiB，返回 `{seq}` |
-| POST profile | `{name,avatar,bio,region?,gender?}` | 名称 1 至 40 字，签名至多 160 字。头像可用内置资源名或已上传的图片 ID |
+| POST profile | `{name,avatar,bio,region?,gender?}` | 名称 1 至 40 字，签名至多 160 字。头像可用内置资源名（日常 `p1`–`p25`、职业 `p26`–`p50`、经典 `a1`–`a16`）或已上传的图片 ID |
 | POST prefs | JSON 对象 | 最高 512 KiB。新客户端附带 X-MyChat-Actor 和 X-MyChat-Prefs，版本冲突返回 409，重新读取合并后提交。成功后通知其他设备 |
 | POST ack | `{actor,acks:[{chat,delivered,read}]}` | 每批最多 100 个会话，进度按会话内从头计数，只增不减 |
 | POST readPrivacy | `{enabled}` | 开启后对其他成员隐藏本人的已读进度 |
@@ -54,7 +54,7 @@ MYCHAT_DOWNLOADS=dist PORT=8080 build/cloud-local -data "$(mktemp -d)"
 | POST meme | `{actor,file,enabled}` | 将本人上传的图片加入或移出本账号的共享图库 |
 | POST upload | multipart/form-data，首个字段为 `file` | 单文件最多 10 MiB，返回 `{id,name,size,kind}` |
 | GET files | 无 | `{files,used,quota,reclaimable}`，列出本人上传或可见消息中的附件；容量单位为字节 |
-| GET file/&lt;id&gt; | 可选 `?download=1` 或 `?preview=1` | 上传者、消息接收者及有权限查看关联公开资料或动态的用户可读。常规下载支持 Range 与 HEAD；预览返回 PDF 或 DOCX、XLSX、PPTX 的 `{text}` |
+| GET file/&lt;id&gt; | 可选 `?download=1` 或 `?preview=1` | 上传者、消息接收者及有权限查看关联公开资料或动态的用户可读。常规下载支持 Range 与 HEAD；预览返回 PDF 或 DOCX、XLSX、PPTX 的 `{text}`。Office 预览可附加 `&lang=en` 使用英文工作表、幻灯片标题和截断提示；默认中文，不翻译文档内容。 |
 | POST fileBatch | `{ids}` | 按选择顺序打包为 ZIP，1 至 100 个不同文件，合计最多 100 MiB |
 | POST fileCleanup | `{ids}` | 永久删除本人未被引用的附件，1 至 100 个不同文件；仍在使用返回 409，否则返回 `{freed}` |
 | POST post | `{text,files}` | 发布动态，最多 9 个图片 ID，返回 `{id}` |

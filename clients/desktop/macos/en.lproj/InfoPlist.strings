@@ -1,0 +1,4 @@
+"NSMicrophoneUsageDescription" = "MyChat uses the microphone to record voice messages and let others hear you on calls.";
+"NSCameraUsageDescription" = "MyChat uses the camera when you make or answer a video call.";
+"NSScreenCaptureUsageDescription" = "Select an area of your screen to attach a screenshot to your chat draft.";
+"NSHumanReadableCopyright" = "MyChat · Independent chat app";

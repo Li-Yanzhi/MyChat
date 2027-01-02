@@ -217,7 +217,7 @@ impl App {
                 let users = state.db["users"]
                     .as_array_mut()
                     .ok_or_else(|| err(500, "账号数据无效"))?;
-                let avatar = format!("a{}", users.len() % 16 + 1);
+                let avatar = format!("p{}", users.len() % 50 + 1);
                 users.push(json!({"id":uid,"handle":handle,"name":if name.is_empty(){handle.as_str()}else{name},
                     "avatar":avatar,"bio":"","region":"","gender":"","online":false,"callable":false}));
                 make_chat(&mut state.db, vec![uid.clone()], "");

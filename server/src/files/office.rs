@@ -132,7 +132,15 @@ fn read_part(zip: &mut ZipArchive<File>, name: &str, remaining: &mut u64) -> Api
 }
 
 // Only read known text parts. Never extract files or resolve Office relationships.
-pub(super) fn preview(file: File, name: &str) -> ApiResult<String> {
+pub(super) fn preview(file: File, name: &str, language: &str) -> ApiResult<String> {
+    let (sheet, slide, truncated) = match language {
+        "en" => (
+            "Sheet",
+            "Slide",
+            "\n…Download the file to read the full text.",
+        ),
+        _ => ("工作表", "幻灯片", "\n…仅展示部分文字，请下载查看全文"),
+    };
     let extension = name
         .rsplit_once('.')
         .map(|(_, ext)| ext)
@@ -157,9 +165,9 @@ pub(super) fn preview(file: File, name: &str) -> ApiResult<String> {
             if zip.index_for_name(table).is_some() {
                 output.extract(&read_part(&mut zip, table, &mut remaining)?, true)?;
             }
-            ("xl/worksheets/sheet", "工作表")
+            ("xl/worksheets/sheet", sheet)
         } else {
-            ("ppt/slides/slide", "幻灯片")
+            ("ppt/slides/slide", slide)
         };
         let mut parts = vec![];
         for name in zip.file_names() {
@@ -187,7 +195,7 @@ pub(super) fn preview(file: File, name: &str) -> ApiResult<String> {
         return Err(err(422, "没有可预览的文字"));
     }
     if output.chars == MAX_TEXT {
-        output.text.push_str("\n…仅展示部分文字，请下载查看全文");
+        output.text.push_str(truncated);
     }
     Ok(output.text)
 }

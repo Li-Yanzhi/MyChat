@@ -129,6 +129,16 @@ async fn route(
         return admin::api(app, &session, action, req).await;
     }
     let Some(action) = path.strip_prefix("/api/") else {
+        if path == "/" && cookie.is_none() {
+            let agent = h
+                .get(header::USER_AGENT)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            let register = req.uri().query().is_some_and(|q| q.contains("register"));
+            if !register && !agent.contains("MyChatMac/") && !agent.contains("MyChatWindows/") {
+                return serve(req, "/landing.html").await;
+            }
+        }
         return serve(req, path).await;
     };
     if action == "site" && get {
@@ -442,9 +452,14 @@ async fn serve(req: Request, path: &str) -> ApiResult<Response> {
         );
         return Ok(r);
     }
-    let path = if path == "/" { "/index.html" } else { path };
+    let path = match path {
+        "/" | "/login" => "/index.html",
+        "/download" => "/download.html",
+        "/deploy" => "/deploy.html",
+        _ => path,
+    };
     let bytes = asset(path).ok_or_else(missing)?;
-    if path == "/index.html" {
+    if matches!(path, "/index.html" | "/landing.html" | "/download.html") {
         let mut page = std::str::from_utf8(bytes).map_err(internal)?.replace(
             "<head>",
             &format!("<head><meta name=\"mychat-version\" content=\"{VERSION}\">"),

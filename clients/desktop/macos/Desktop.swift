@@ -274,7 +274,7 @@ extension Desktop: WKScriptMessageHandler {
             let count = payload["count"] as? Int ?? 0
             NSApp.dockTile.badgeLabel = count > 0 ? (count > 99 ? "99+" : String(count)) : nil
         case "notify":
-            notify(payload["title"] as? String ?? "MyChat", payload["body"] as? String ?? "你收到了一条新消息")
+            notify(payload["title"] as? String ?? "MyChat", payload["body"] as? String ?? String(localized: "notification.newMessage"))
         default: break
         }
     }

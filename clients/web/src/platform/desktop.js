@@ -6,15 +6,15 @@ const chatWindowId=/^#chat=(c_[\w-]{32})$/.exec(location.hash)?.[1];
 const chatWindows=new Map();
 function openChatWindow(){
   const id=current()?.id;
-  if(!active()||!/^c_[\w-]{32}$/.test(id)||!$('#shade').hidden)return toast('请先打开聊天窗口');
+  if(!active()||!/^c_[\w-]{32}$/.test(id)||!$('#shade').hidden)return toast(tr('请先打开聊天窗口'));
   if(id===chatWindowId)return $compose.focus();
-  if(platform&&newerVersion('1.7.0',appVersion))return toast('请升级客户端后使用独立窗口');
+  if(platform&&newerVersion('1.7.0',appVersion))return toast(tr('请升级客户端后使用独立窗口'));
   if(native)return host('openChatWindow',{id});
   if(platform==='windows'&&window.chrome?.webview)return window.chrome.webview.postMessage('openChatWindow:'+id);
   let child=chatWindows.get(id);
   if(!child||child.closed){
     child=window.open('/#chat='+id,'_blank','popup,width=690,height=720');
-    if(!child)return toast('无法打开独立窗口，请允许本站弹出窗口');
+    if(!child)return toast(tr('无法打开独立窗口，请允许本站弹出窗口'));
     child.opener=null;
     chatWindows.set(id,child);
   }else{
@@ -35,7 +35,7 @@ if(chatWindowId){
   window.setup=state=>{
     if(!state.chats.some(c=>c.id===chatWindowId)){
       setupWindow(state);
-      return toast('会话已不可用');
+      return toast(tr('会话已不可用'));
     }
     document.body.classList.add('detail');
     setupWindow({...state,prefs:{...state.prefs,last:chatWindowId}});
@@ -118,7 +118,7 @@ function updateBusy(){
 function prepareRelease(version,manual,snooze){
   if(pendingRelease?.version===version){
     pendingRelease.manual||=manual;
-    if(manual)toast('正在后台下载并验证更新…');
+    if(manual)toast(tr('正在后台下载并验证更新…'));
     return;
   }
   clearTimeout(pendingRelease?.timer);
@@ -127,10 +127,10 @@ function prepareRelease(version,manual,snooze){
   job.timer=setTimeout(()=>{
     if(pendingRelease!==job)return;
     pendingRelease=null;
-    if(job.manual)toast('更新下载超时，将自动重试');
+    if(job.manual)toast(tr('更新下载超时，将自动重试'));
   },150000);
   updateCommand('prepareUpdate',version);
-  if(manual)toast('正在后台下载并验证更新…');
+  if(manual)toast(tr('正在后台下载并验证更新…'));
 }
 window.addEventListener('mychat-update',({detail})=>{
   const job=pendingRelease;
@@ -138,34 +138,34 @@ window.addEventListener('mychat-update',({detail})=>{
   clearTimeout(job.timer);
   pendingRelease=null;
   const {version,snooze}=job;
-  if(detail.state==='windowsOpen')return toast('请先关闭独立聊天窗口，再检查更新并重启',5000);
+  if(detail.state==='windowsOpen')return toast(tr('请先关闭独立聊天窗口，再检查更新并重启'),5000);
   if(detail.state!=='ready'){
-    if(detail.state==='installError')toast('安装失败，请检查安装目录权限并重试',5000);
-    else if(job.manual)toast('更新下载或签名验证失败，将自动重试',5000);
+    if(detail.state==='installError')toast(tr('安装失败，请检查安装目录权限并重试'),5000);
+    else if(job.manual)toast(tr('更新下载或签名验证失败，将自动重试'),5000);
     return;
   }
   if(!job.manual&&Number(localStorage.getItem(snooze))>Date.now())return;
   const card=document.createElement('aside');
   card.id='updatePrompt';card.setAttribute('role','status');
-  card.innerHTML=`<div class="updateTitle">${icon('download',19)}客户端 ${e(version)} 已就绪</div>
-    <p>更新已下载并验证，重启 MyChat 即可完成安装。</p>
-    <div><button class="later">稍后提醒</button><button class="primary">重启并更新</button></div>`;
+  card.innerHTML=`<div class="updateTitle">${icon('download',19)}${tr('客户端 {0} 已就绪',e(version))}</div>
+    <p>${tr('更新已下载并验证，重启 MyChat 即可完成安装。')}</p>
+    <div><button class="later">${tr('稍后提醒')}</button><button class="primary">${tr('重启并更新')}</button></div>`;
   card.querySelector('.later').onclick=()=>{
     localStorage.setItem(snooze,String(Date.now()+86400000));card.remove();
   };
   card.querySelector('.primary').onclick=async ev=>{
-    if(updateBusy())return toast('请先完成当前操作，再重启应用');
+    if(updateBusy())return toast(tr('请先完成当前操作，再重启应用'));
     const button=ev.currentTarget;
     button.disabled=true;
     try{
       if(db)await save(0);
-      if(updateBusy())return toast('请先完成当前操作，再重启应用');
+      if(updateBusy())return toast(tr('请先完成当前操作，再重启应用'));
       pendingRelease={version,manual:true,snooze,timer:setTimeout(()=>{
-        pendingRelease=null;toast('更新未完成，请重新检查更新');
+        pendingRelease=null;toast(tr('更新未完成，请重新检查更新'));
       },60000)};
       updateCommand('installUpdate',version);
       card.remove();
-    }catch{toast('无法完成更新，请稍后重试')}
+    }catch{toast(tr('无法完成更新，请稍后重试'))}
     finally{button.disabled=false}
   };
   $('#updatePrompt')?.remove();document.body.append(card);
@@ -173,7 +173,7 @@ window.addEventListener('mychat-update',({detail})=>{
 let checking,checkedAt=0;
 async function checkUpdates(manual=false){
   if(chatWindowId){
-    if(manual)toast('请在主窗口检查更新');
+    if(manual)toast(tr('请在主窗口检查更新'));
     return;
   }
   if(!checking){
@@ -190,7 +190,7 @@ async function checkUpdates(manual=false){
     const upgrade=platform&&newerVersion(release[platform],appVersion);
     if(!upgrade&&!newerVersion(release.server,pageVersion)){
       $('#updatePrompt')?.remove();
-      if(manual)toast('已是最新版本 · '+(appVersion||pageVersion));
+      if(manual)toast(tr('已是最新版本 · ')+(appVersion||pageVersion));
       return;
     }
     const version=upgrade?release[platform]:release.server;
@@ -202,21 +202,21 @@ async function checkUpdates(manual=false){
     const card=document.createElement('aside');
     card.id='updatePrompt';card.setAttribute('role','status');
     const file=platform==='macOS'?'MyChat-macOS-arm64.dmg':'MyChat-Setup-x64.exe';
-    card.innerHTML=`<div class="updateTitle">${icon('download',19)}${upgrade?'客户端':'云端'}有新版本 · ${e(version)}</div>
-      <p>${upgrade?'当前客户端 '+e(appVersion)+'。请先手动安装一次，新版将自动下载后续更新。':'刷新页面即可使用最新功能。'}</p>
-      <div><button class="later">稍后提醒</button>${upgrade?`<a class="primary" href="/downloads/${file}" download>下载更新</a>`:'<button class="primary">立即刷新</button>'}</div>`;
+    card.innerHTML=`<div class="updateTitle">${icon('download',19)}${upgrade?tr('客户端有新版本 · {0}',e(version)):tr('云端有新版本 · {0}',e(version))}</div>
+      <p>${upgrade?tr('当前客户端 {0}。请先手动安装一次，新版将自动下载后续更新。',e(appVersion)):tr('刷新页面即可使用最新功能。')}</p>
+      <div><button class="later">${tr('稍后提醒')}</button>${upgrade?`<a class="primary" href="/downloads/${file}" download>${tr('下载更新')}</a>`:`<button class="primary">${tr('立即刷新')}</button>`}</div>`;
     card.querySelector('.later').onclick=()=>{
       localStorage.setItem(snooze,String(Date.now()+86400000));card.remove();
     };
     card.querySelector('.primary').onclick=async()=>{
       if(upgrade){setTimeout(()=>card.remove(),250);return}
       if(updateBusy())
-        return toast('请先完成当前操作，再刷新页面');
+        return toast(tr('请先完成当前操作，再刷新页面'));
       if(db)await save(0);
       location.reload();
     };
     $('#updatePrompt')?.remove();document.body.append(card);
-  }catch{if(manual)toast('暂时无法检查更新，请稍后重试')}
+  }catch{if(manual)toast(tr('暂时无法检查更新，请稍后重试'))}
 }
 actionMap.checkUpdates=()=>{if(!modalBusy)closeModal();return checkUpdates(true)};
 checkUpdates();
@@ -232,22 +232,22 @@ function previewCapture(request,blob){
   capturing=null;
   if(!blob)return;
   if(!active()||current()?.id!==request.chat||db.me!==request.me||!$('#shade').hidden)
-    return toast('会话已切换，截图已取消');
-  if(blob.size>10*1048576)return toast('截图超过 10 MB，请缩小选区后重试');
-  confirmFiles([new File([blob],'截图-'+Date.now()+'.png',{type:'image/png'})]);
+    return toast(tr('会话已切换，截图已取消'));
+  if(blob.size>10*1048576)return toast(tr('截图超过 10 MB，请缩小选区后重试'));
+  confirmFiles([new File([blob],tr('截图-')+Date.now()+'.png',{type:'image/png'})]);
 }
 window.addEventListener('mychat-capture',async({detail})=>{
   const request=capturing;
   if(!request||request.id!==detail?.id)return;
   try{
-    if(detail.error)toast('截图失败，请检查屏幕录制权限或缩小选区');
+    if(detail.error)toast(tr('截图失败，请检查屏幕录制权限或缩小选区'));
     const blob=detail.dataURL?.startsWith('data:image/png;base64,')?await (await fetch(detail.dataURL)).blob():null;
     previewCapture(request,blob);
-  }catch{capturing=null;toast('无法读取截图，请重试')}
+  }catch{capturing=null;toast(tr('无法读取截图，请重试'))}
 });
 
 actionMap.capture=async()=>{
-  if(!db||!active()||!current()||!$('#shade').hidden||activeCall)return toast('请先打开聊天窗口');
+  if(!db||!active()||!current()||!$('#shade').hidden||activeCall)return toast(tr('请先打开聊天窗口'));
   if(capturing)return;
   const request=capturing={id:crypto.randomUUID(),chat:current().id,me:db.me};
   try{
@@ -271,7 +271,7 @@ actionMap.capture=async()=>{
     cropCapture(request,canvas);
   }catch(err){
     capturing=null;
-    if(err.name!=='NotAllowedError'&&err.name!=='AbortError')toast('无法截图，请检查屏幕共享权限');
+    if(err.name!=='NotAllowedError'&&err.name!=='AbortError')toast(tr('无法截图，请检查屏幕共享权限'));
   }
 };
 
@@ -281,15 +281,15 @@ function cropCapture(request,source){
     const bounds=source.getBoundingClientRect();
     return ['X','Y'].map((a,i)=>Math.min(1,Math.max(0,(ev['client'+a]-(i?bounds.top:bounds.left))/(i?bounds.height:bounds.width))));
   };
-  modal('截图',`<p class="description">拖动选取区域，或直接使用整张截图。</p>
-    <div class="cropStage"><div><i hidden></i></div></div>`,'预览',async()=>{
+  modal(tr('截图'),`<p class="description">${tr('拖动选取区域，或直接使用整张截图。')}</p>
+    <div class="cropStage"><div><i hidden></i></div></div>`,tr('预览'),async()=>{
     const [x,y,w,h]=rect||[0,0,1,1];
     const result=document.createElement('canvas');
     result.width=Math.round(w*source.width);result.height=Math.round(h*source.height);
-    if(result.width<2||result.height<2)throw new Error('请重新选择更大的区域');
+    if(result.width<2||result.height<2)throw new Error(tr('请重新选择更大的区域'));
     result.getContext('2d').drawImage(source,Math.round(x*source.width),Math.round(y*source.height),result.width,result.height,0,0,result.width,result.height);
     const blob=await new Promise(resolve=>result.toBlob(resolve,'image/png'));
-    if(!blob)throw new Error('无法生成截图');
+    if(!blob)throw new Error(tr('无法生成截图'));
     done=true;
     return ()=>previewCapture(request,blob);
   },'cropDialog');

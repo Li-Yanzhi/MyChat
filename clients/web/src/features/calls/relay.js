@@ -49,7 +49,7 @@ class CallRelay {
   }
 
   fail(){
-    if(!this.closed)this.call.finish('云端通话连接中断，请检查网络后重试','end','network');
+    if(!this.closed)this.call.finish(tr('云端通话连接中断，请检查网络后重试'),'end','network');
   }
 
   // Packet layout: 12-byte directional IV, authenticated type + payload, GCM tag.

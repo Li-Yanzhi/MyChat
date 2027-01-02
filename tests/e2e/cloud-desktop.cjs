@@ -15,7 +15,7 @@ async function main(){
   browser=await chromium.launch({executablePath:process.env.BROWSER_BIN});
   for(const platform of ['Mac','Windows','Web']){
     const desktop=platform!=='Web';
-    const p=await browser.newPage({userAgent:'Mozilla/5.0 '+(desktop?'MyChat'+platform+'/1.0.9':'')});
+    const p=await browser.newPage({locale:'zh-CN',userAgent:'Mozilla/5.0 '+(desktop?'MyChat'+platform+'/1.0.9':'')});
     p.setDefaultTimeout(9000);
     p.on('pageerror',e=>errors.push(e.message));
     let uploads=0;
@@ -34,7 +34,7 @@ async function main(){
         return window.display;
       };
     },platform);
-    await p.goto(url+'#owner=invalid');
+    await p.goto(url+(desktop?'':'login')+'#owner=invalid');
     await p.waitForSelector('#signup');
     assert.equal(await p.isVisible('#app'),false);
     assert.equal((await p.request.get(url+'api/state')).status(),401);
@@ -102,7 +102,7 @@ async function main(){
     await p.close();
   }
   for(const platform of ['Mac','Windows']){
-    const p=await browser.newPage({userAgent:'Mozilla/5.0 MyChat'+platform+'/1.7.0'});
+    const p=await browser.newPage({locale:'zh-CN',userAgent:'Mozilla/5.0 MyChat'+platform+'/1.7.0'});
     p.setDefaultTimeout(8000);
     p.on('pageerror',e=>errors.push(e.message));
     await p.addInitScript(platform=>{

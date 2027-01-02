@@ -9,6 +9,13 @@ final class SmokeTest {
     func run(_ host: Desktop) {
         guard !running, host.owned(host.web.url) else { return }
         running=true
+        for language in ["en", "zh-Hans"] {
+            guard let path = Bundle.main.path(forResource: language, ofType: "lproj"),
+                  let bundle = Bundle(path: path),
+                  bundle.localizedString(forKey: "menu.chat", value: nil, table: nil) == (language == "en" ? "Chat" : "聊天"),
+                  bundle.localizedString(forKey: "NSCameraUsageDescription", value: nil, table: "InfoPlist") != "NSCameraUsageDescription"
+            else { return host.finishTest(false, "FAIL missing native localization: \(language)") }
+        }
         Task { @MainActor in
             do {
                 let ready = """

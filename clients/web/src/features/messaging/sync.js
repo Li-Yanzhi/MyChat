@@ -13,7 +13,7 @@ async function queueOp(operation){
     const tx=conn.transaction('messages','readwrite');
     const request=operation(tx.objectStore('messages'));
     tx.oncomplete=()=>resolve(request.result);
-    tx.onabort=()=>reject(new Error('无法保存待发消息，请检查设备可用空间'));
+    tx.onabort=()=>reject(new Error(tr('无法保存待发消息，请检查设备可用空间')));
   });
 }
 const pending=()=>queueOp(s=>s.index('actor').getAll(db.me));
@@ -26,7 +26,7 @@ function updateBadge(items){
   trackQueuedFiles(items);
   const button=$('#outbox');
   button.hidden=!items.length;
-  button.textContent=items.length+' 条待发送'+(items.some(x=>x.error)?' · 需处理':'');
+  button.textContent=tr('{0} 条待发送',items.length)+(items.some(x=>x.error)?' · '+tr('需处理'):'');
 }
 async function sendPending(){
   const items=await pending(),blocked=new Set();
@@ -43,13 +43,13 @@ async function sendPending(){
         await queueOp(s=>s.put(j));
       }
       const result=await api('send',{id,actor,chat,...j.content},{signal:AbortSignal.timeout(30000)});
-      if(!result.id)throw new Error('尚未收到服务器确认');
+      if(!result.id)throw new Error(tr('尚未收到服务器确认'));
     }catch(err){
       if(!err.status||err.status>=500||[401,408,429].includes(err.status)){
         retryTimer=setTimeout(drain,err.status===429?30000:4500);
         break;
       }
-      j.error=err.message;
+      j.error=err.rawMessage||err.message;
       await queueOp(s=>s.put(j));blocked.add(chat);
       continue;
     }
@@ -71,10 +71,10 @@ async function drain(){
 }
 actionMap.outbox=async()=>{
   const items=await pending();
-  modal('待发送消息',items.map(j=>`<section class="queueRow"><b>${e(chatBy(j.chat)?chatName(chatBy(j.chat)):'不可用的会话')}</b>
-  <p>${e(j.content.kind==='sealed'?'加密消息':j.attachment?.name||j.content.name||j.content.text.slice(0,100))}</p>
-  <small>${e(j.error||'正在等待发送')}</small> <button data-do="retryJob" data-id="${j.seq}">重试</button>
-  <button class="danger" data-do="discardJob" data-id="${j.seq}">移除</button></section>`).join('')||empty('没有待发送消息'));
+  modal(tr('待发送消息'),items.map(j=>`<section class="queueRow"><b>${e(chatBy(j.chat)?chatName(chatBy(j.chat)):tr('不可用的会话'))}</b>
+  <p>${e(j.content.kind==='sealed'?tr('加密消息'):j.attachment?.name||j.content.name||j.content.text.slice(0,100))}</p>
+  <small>${e(j.error?tr(j.error):tr('正在等待发送'))}</small> <button data-do="retryJob" data-id="${j.seq}">${tr('重试')}</button>
+  <button class="danger" data-do="discardJob" data-id="${j.seq}">${tr('移除')}</button></section>`).join('')||empty(tr('没有待发送消息')));
 };
 async function changeJob(id,remove){
   const run=async()=>{
@@ -88,7 +88,7 @@ async function changeJob(id,remove){
   closeModal();drain();
 }
 actionMap.retryJob=id=>changeJob(id,false);
-actionMap.discardJob=id=>ask('移除待发消息','将停止重试，已经送达的消息不会撤回。','移除',()=>changeJob(id,true));
+actionMap.discardJob=id=>ask(tr('移除待发消息'),tr('将停止重试，已经送达的消息不会撤回。'),tr('移除'),()=>changeJob(id,true));
 
 function mergeRead(){
   for(const c of db.chats){
@@ -115,15 +115,15 @@ function scheduleAck(){
 function receiptLabel(c,m,n){
   if(isSelfChat(c))return '';
   const ids=others(c),read=ids.filter(id=>c.receipts?.[id]?.read>=n),delivered=ids.filter(id=>c.receipts?.[id]?.delivered>=n);
-  const status=isGroup(c)?read.length+' 人已读 · '+delivered.length+' 人送达':read.length?'已读':delivered.length?'已送达':'已发送';
+  const status=isGroup(c)?tr('{0} 人已读 · {1} 人送达',read.length,delivered.length):read.length?tr('已读'):delivered.length?tr('已送达'):tr('已发送');
   return `<button class="receipt" data-do="receipt" data-id="${e(m.id)}">${status}</button>`;
 }
 actionMap.receipt=id=>{
   const c=current(),n=c.messages.findIndex(m=>m.id===id)+1;
-  modal('消息回执',others(c).map(uid=>{
+  modal(tr('消息回执'),others(c).map(uid=>{
     const r=c.receipts?.[uid];
-    return `<div class="checkRow">${avatar(uid,32)}<span class="label">${e(display(uid))}</span><small>${r?.read>=n?'已读':r?.delivered>=n?'已送达':'等待送达'}</small></div>`;
-  }).join('')+'<p class="description">仅显示当前成员。对方隐藏已读回执时，最多显示已送达。</p>');
+    return `<div class="checkRow">${avatar(uid,32)}<span class="label">${e(display(uid))}</span><small>${r?.read>=n?tr('已读'):r?.delivered>=n?tr('已送达'):tr('等待送达')}</small></div>`;
+  }).join('')+`<p class="description">${tr('仅显示当前成员。对方隐藏已读回执时，最多显示已送达。')}</p>`);
 };
 actionMap.hideRead=async()=>{await api('readPrivacy',{enabled:!db.readPrivate});await refresh();settings()};
 function startSync(){
@@ -151,7 +151,7 @@ function rebasePrefs(state){
           if(!local[k])local[k]=remote[k];
           else if(!local[k].includes(remote[k])){
             local[k]+='\n'+remote[k];
-            toast('另一台设备也编辑了草稿，已保留两份内容');
+            toast(tr('另一台设备也编辑了草稿，已保留两份内容'));
           }
         }
         continue;
@@ -184,7 +184,7 @@ function rebasePrefs(state){
 async function commitPrefs(){
   if(same(p,prefsBase))return;
   const body=JSON.stringify(p);
-  if(new Blob([body]).size>512*1024){toast('偏好或草稿已达 512 KB，请清理后重试',5000);return}
+  if(new Blob([body]).size>512*1024){toast(tr('偏好或草稿已达 512 KB，请清理后重试'),5000);return}
   try{
     const result=await api('prefs',null,{method:'POST',headers:{'Content-Type':'application/json','X-MyChat-Actor':db.me,'X-MyChat-Prefs':prefsTag},body});
     if(result.version>=prefsVersion){

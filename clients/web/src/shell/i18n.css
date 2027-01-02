@@ -1,0 +1,7 @@
+select[data-language]{
+  font:500 14px/1.4 system-ui,sans-serif;color:inherit;background:transparent;
+  border:1px solid currentColor;border-radius:9px;padding:6px 8px;cursor:pointer;
+  width:auto;max-width:100%;min-height:36px;appearance:auto
+}
+select[data-language] option{color:CanvasText;background:Canvas}
+select[data-language]:focus-visible{outline:2px solid currentColor;outline-offset:3px}

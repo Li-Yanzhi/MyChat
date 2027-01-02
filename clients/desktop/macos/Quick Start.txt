@@ -1,0 +1,13 @@
+MyChat 1.7.0 · macOS
+
+Drag MyChat into Applications. Open it and sign in with your cloud account or create one.
+
+Click the new window button in the chat header or press ⌘⌥O to open a conversation in its own window. Opening the same chat again brings its window to the front. Answer incoming calls in the main window.
+
+While MyChat is running, press ⌘⌥M to show the main window, ⌘⌥F to search or ⌘⌥J to take a screenshot. If another app uses one of these shortcuts, use the Chat or Window menu.
+
+Click + next to Search to add a friend. To take a screenshot, click the scissors in the chat toolbar or press ⌘J, then drag to select an area. Press Esc to cancel. Check the screenshot and recipient before sending. The first time, you may need to allow screen recording in System Settings > Privacy & Security.
+
+MyChat checks for updates at startup and periodically while running. You can also choose MyChat > Check for Updates. MyChat downloads and verifies updates in the background. When the update is ready, follow the prompt to restart and update.
+
+Native menus and dialogs follow the system language. You can change the language of the chat interface separately.

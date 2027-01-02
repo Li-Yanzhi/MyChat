@@ -36,6 +36,8 @@ h2 { font-size: 1.25rem; margin-bottom: .85rem; }
 .eyebrow, .note, #refresh-status, small { color: var(--muted); font-size: .875rem; }
 .eyebrow { letter-spacing: .06em; }
 .toolbar { margin: 1rem 0; }
+header .toolbar { margin: 0; }
+.toolbar label { min-width: 0; max-width: 100%; }
 button, input, textarea, select, dialog {
   font: inherit;
   background: var(--surface);
@@ -51,6 +53,7 @@ summary, #settings label, dialog label { display: block; margin-top: .8rem; }
 #settings .toolbar label { margin: 0; }
 #settings button { margin-top: 1rem; }
 dialog { padding: 1.25rem; }
+dialog h2 { overflow-wrap: anywhere; }
 dialog::backdrop { background: #13213480; }
 button:disabled { cursor: default; opacity: .65; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -60,6 +63,9 @@ button:disabled { cursor: default; opacity: .65; }
 .history { max-height: 24rem; margin-top: .8rem; }
 .history th { position: sticky; top: 0; background: var(--surface); }
 .table-scroll table { min-width: 38rem; }
+:lang(en) .table-scroll table { min-width: 44rem; }
+:lang(en) #users td:last-child { min-width: 14rem; }
+:lang(en) #quota { width: 11rem; }
 #charts canvas { display: block; width: 100%; height: 5rem; margin-top: .5rem; }
 #history-summary { margin: 0; }
 #issued input { font-family: monospace; }

@@ -1,0 +1,4 @@
+"NSMicrophoneUsageDescription" = "用麦克风录制语音消息和进行通话。";
+"NSCameraUsageDescription" = "当你发起或接听视频通话时使用摄像头。";
+"NSScreenCaptureUsageDescription" = "选取一块屏幕区域，将截图添加到聊天草稿。";
+"NSHumanReadableCopyright" = "MyChat · 独立聊天应用";
