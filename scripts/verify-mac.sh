@@ -25,10 +25,11 @@ ditto "$mount/MyChat.app" "$tmp/MyChat.app"
 hdiutil detach -quiet "$mount"
 mounted=0
 ditto -xk dist/MyChat-macOS-arm64.zip "$tmp/archive"
+version=$(plutil -extract CFBundleShortVersionString raw clients/desktop/macos/Info.plist)
 for app in "$tmp/MyChat.app" "$tmp/archive/MyChat.app"; do
   codesign --verify --deep --strict --verbose=2 "$app"
   test ! -e "$app/Contents/Resources/MyChatServer"
-  test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "1.7.0"
+  test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
   cmp "$app/Contents/MacOS/MyChat" dist/MyChat.app/Contents/MacOS/MyChat
 done
 echo "PASS cloud-only disk image, Applications link, ZIP, signatures and version"

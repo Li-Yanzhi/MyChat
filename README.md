@@ -115,6 +115,33 @@ sudo systemctl enable --now mychat
 
 继续让 App Service 处理 HTTPS，保留原来的 `PORT`（未设置时为 8080）、`MYCHAT_HOST`、`MYCHAT_SNAPSHOT` 和 `-data` 参数。发布前从容器网络验证 `/healthz` 可达。不需要为监听地址变更迁移数据。
 
+### GitHub Actions 持续部署（Azure Linux App Service）
+
+[工作流](.github/workflows/server.yml) 对 PR 仅执行回归测试。推送 `main` 或从 **Actions → Server regressions → Run workflow** 选择 `main` 时，测试通过后构建 Linux x64 服务端、Windows x64 和 macOS arm64 客户端。两端的更新签名和版本核对通过后，统一发布 `mychat.zip`，再从公网校验健康状态、版本、页面以及全部下载文件。缺少发布配置会明确失败，不会跳过部署并显示成功。
+
+**首次启用前**，在 GitHub 的 Settings → Environments 新建 `production`，只允许 `main` 部署，按需设置审批。为 Azure 应用或托管身份建立 GitHub OIDC 联合凭据（issuer `https://token.actions.githubusercontent.com`、audience `api://AzureADTokenExchange`、subject `repo:Li-Yanzhi/MyChat:environment:production`，fork 需换成自己的仓库）。仅在目标 Web App 范围授予 Website Contributor 或等价的最小权限。配置以下环境变量和机密：
+
+| GitHub production 配置 | 值 |
+| --- | --- |
+| Variables `AZURE_CLIENT_ID`、`AZURE_TENANT_ID`、`AZURE_SUBSCRIPTION_ID` | OIDC 身份和目标订阅 |
+| Variables `AZURE_RESOURCE_GROUP`、`AZURE_WEBAPP_NAME` | 已有资源组和 Linux Web App 名称，不是 URL |
+| Variable `MYCHAT_HOST` | 绑定在该应用上的小写 HTTPS 域名，例如 `mychat.app-lab.net` |
+| Variable `MYCHAT_UPDATE_PUBLIC_SHA256` | 已发布客户端信任的 RSA 公钥指纹，小写十六进制，计算方法见下方 |
+| **Secret** `MYCHAT_SIGNING_KEY_PEM` | 原桌面更新私钥的完整多行 PEM，仅通过受保护环境配置，不能使用新密钥替代 |
+
+在保管原签名密钥的设备上计算指纹，只复制输出的摘要。这里的签名用于 MyChat 自动更新，不包含 Apple 公证或 Windows Authenticode 签名。
+
+```sh
+openssl rsa -in ~/.config/mychat-release/update.pem -RSAPublicKey_out -outform DER | shasum -a 256
+```
+
+**首次切换需安排维护窗口**：检查已保留旧程序、下载包和启动配置，停写并备份完整数据，按 [迁移演练](STORAGE.md) 验证副本。使用单实例、支持 Run From Package 和 Bash 启动命令的 Linux x64 App Service。更改启动命令和挂载方式可能使旧程序暂时不可用，建议先生成并核对工作流保留的 `mychat-<提交哈希>` 发布包，再切换配置并重跑部署任务。
+
+- App Service 设置 `WEBSITE_RUN_FROM_PACKAGE=1`，关闭远程构建。启动命令必须为 `bash /home/site/wwwroot/start.sh`。
+- `MYCHAT_DATA` 指向原 `-data` 使用的持久化绝对路径，必须位于 `/home/` 下、`/home/site/wwwroot` 外，含现有 `mychat.sqlite` 或 `chat.json`。请勿指向空目录。保留原 `MYCHAT_HOST`（与 GitHub 一致）、`PORT`、`MYCHAT_SNAPSHOT` 等设置。共享挂载的数据请遵循 [单实例快照说明](STORAGE.md#可选单实例快照)。
+- [启动脚本](deploy/appservice-start.sh) 为当前进程启用 `MYCHAT_BIND_ALL=1` 并从 ZIP 的 `downloads` 提供安装包，不删除旧下载目录，也不修改 Azure 应用设置。发布时只部署当前 `main` 最新提交；原生客户端有变更时需按下文同步提高版本号，否则已安装同版本的客户端不会自动升级。
+- 如需回滚，在维护窗口停写、备份并确认存储兼容性后，使用之前验证过的 `mychat.zip` 重新部署；工作流将发布包保留 14 天。初次切换回旧程序还需恢复旧启动命令和挂载设置。不要直接覆盖线上数据或同时运行两个实例。
+
 ## 管理后台
 
 后台默认关闭。启用时先注册并登录预定的管理员账号，随后在同一浏览器访问站点的 `/api/state`，复制响应中的 `me` 值（用户 ID，不是昵称或登录账号）。建议为管理员启用[两步验证](PRIVACY.md#两步验证)。

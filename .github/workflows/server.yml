@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,7 +12,7 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -38,9 +39,119 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test server, Go round trip, and UI
         run: MYCHAT_LEGACY_BIN="$RUNNER_TEMP/mychat-go" scripts/test.sh --ui
+      - name: Prepare portable Linux x64 build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          echo 'RID=linux-musl-x64' >> "$GITHUB_ENV"
       - name: Smoke test the published Linux bundle
         run: |
           scripts/build-server.sh
           data="$(mktemp -d)"
           printf '{"format":1,"users":[{"id":"owner"}],"sessions":{},"files":{},"chats":[]}' > "$data/chat.json"
           build/publish/mychat -data "$data" -migrate-check
+      - name: Retain tested server
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-server
+          path: build/publish/mychat
+          if-no-files-found: error
+          retention-days: 3
+
+  desktop:
+    needs: server
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and sign Windows x64 and macOS arm64 updates
+        shell: bash
+        env:
+          MYCHAT_HOST: ${{ vars.MYCHAT_HOST }}
+          MYCHAT_SIGNING_KEY_PEM: ${{ secrets.MYCHAT_SIGNING_KEY_PEM }}
+          MYCHAT_UPDATE_PUBLIC_SHA256: ${{ vars.MYCHAT_UPDATE_PUBLIC_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${MYCHAT_HOST:?Set MYCHAT_HOST in production}"
+          : "${MYCHAT_SIGNING_KEY_PEM:?Set the original update signing key in production}"
+          : "${MYCHAT_UPDATE_PUBLIC_SHA256:?Set the trusted public key fingerprint in production}"
+          export MYCHAT_SIGNING_KEY
+          MYCHAT_SIGNING_KEY=$(mktemp "$RUNNER_TEMP/mychat-key.XXXXXXXX")
+          trap 'rm -f "$MYCHAT_SIGNING_KEY"' EXIT
+          printf '%s\n' "$MYCHAT_SIGNING_KEY_PEM" > "$MYCHAT_SIGNING_KEY"
+          unset MYCHAT_SIGNING_KEY_PEM
+          fingerprint=$(openssl rsa -in "$MYCHAT_SIGNING_KEY" -RSAPublicKey_out -outform DER | shasum -a 256 | cut -d' ' -f1)
+          [[ "$fingerprint" == "$MYCHAT_UPDATE_PUBLIC_SHA256" ]] || { echo "::error::Wrong update signing key"; exit 1; }
+          scripts/build-windows.sh
+          scripts/build-mac.sh
+          scripts/verify-mac.sh
+          openssl rsa -in "$MYCHAT_SIGNING_KEY" -pubout -out dist/update-public.pem
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-updates
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.sig
+            dist/update-public.pem
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    needs: desktop
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency:
+      group: mychat-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MYCHAT_HOST: ${{ vars.MYCHAT_HOST }}
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-server
+          path: build/publish
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-updates
+          path: dist
+      - name: Verify release versions and signatures, then package
+        run: bash scripts/package-release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mychat-${{ github.sha }}
+          path: build/mychat.zip
+          if-no-files-found: error
+          retention-days: 14
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check production configuration and deploy current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deploy-appservice.sh
+      - name: Verify live versions, web pages and every download
+        run: bash scripts/verify-release.sh
